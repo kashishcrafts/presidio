@@ -690,37 +690,53 @@ def test_strict_registry_applies_score_thresholds_to_a_class_without_that_parame
     ] == THRESHOLD_TEST_MATCH
 
 
-def test_predefined_entry_country_code_that_does_not_match_is_ignored_unless_strict():
-    def ssn_registry(strict=False):
+@pytest.mark.parametrize(
+    "name, country_code, message",
+    [
+        (
+            "UsSsnRecognizer",
+            "uk",
+            "'country_code' doesn't match the country of UsSsnRecognizer, 'us'.",
+        ),
+        (
+            "CreditCardRecognizer",
+            "us",
+            "CreditCardRecognizer has no country, so it can't take 'country_code'.",
+        ),
+        ("UsSsnRecognizer", " ", "'country_code' has to be a non-empty country code."),
+    ],
+    ids=["other-country", "no-country", "blank"],
+)
+def test_predefined_entry_country_code_that_does_not_match_is_ignored_unless_strict(
+    name, country_code, message
+):
+    def registry(strict=False):
         return RecognizerRegistryProvider(
             registry_configuration={
                 "supported_languages": ["en"],
                 "strict": strict,
-                "recognizers": [{"name": "UsSsnRecognizer", "country_code": "uk"}],
+                "recognizers": [{"name": name, "country_code": country_code}],
             }
         )
 
     with pytest.warns(DeprecationWarning) as caught:
-        registry = ssn_registry().create_recognizer_registry()
+        recognizers = registry().create_recognizer_registry().recognizers
 
     assert [
         str(warning.message)
         for warning in caught
-        if str(warning.message).startswith("UsSsnRecognizer")
+        if str(warning.message).startswith(name)
     ] == [
-        "UsSsnRecognizer entry 'UsSsnRecognizer' has invalid values for "
-        "['country_code'], so these settings are ignored and the recognizer keeps "
-        "its defaults: 'country_code': 'country_code' doesn't match the country of "
-        "UsSsnRecognizer, 'us'. Invalid values will be rejected in the next major "
-        "release; set strict: true in the registry configuration to reject them now."
+        f"{name} entry '{name}' has invalid values for ['country_code'], so these "
+        "settings are ignored and the recognizer keeps its defaults: "
+        f"'country_code': {message.rstrip('.')}. Invalid values will be rejected in "
+        "the next major release; set strict: true in the registry configuration to "
+        "reject them now."
     ]
-    assert [type(r).__name__ for r in registry.recognizers] == ["UsSsnRecognizer"]
+    assert [type(r).__name__ for r in recognizers] == [name]
     with pytest.raises(ValueError) as error:
-        ssn_registry(strict=True)
-    assert error.value.__cause__.errors()[0]["msg"] == (
-        "Value error, 'country_code' doesn't match the country of UsSsnRecognizer, "
-        "'us'."
-    )
+        registry(strict=True)
+    assert error.value.__cause__.errors()[0]["msg"] == f"Value error, {message}"
 
 
 def test_country_code_of_an_entry_passed_to_the_constructor_must_match_the_class():

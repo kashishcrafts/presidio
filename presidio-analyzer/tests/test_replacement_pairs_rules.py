@@ -105,6 +105,17 @@ def test_pairs_that_remove_the_separators_reach_the_recognizer():
     assert recognizer.replacement_pairs == [("-", ""), (" ", ""), (".", "")]
 
 
+@pytest.mark.parametrize("pairs", [[], None], ids=["empty", "null"])
+def test_no_pairs_keep_the_recognizer_pairs(pairs):
+    (recognizer,) = (
+        _registry("NhsRecognizer", pairs, strict=True)
+        .create_recognizer_registry()
+        .recognizers
+    )
+
+    assert recognizer.replacement_pairs == [("-", ""), (" ", "")]
+
+
 @pytest.mark.parametrize(
     "pairs",
     [
