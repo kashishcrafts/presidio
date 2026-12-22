@@ -678,6 +678,13 @@ def test_null_for_a_required_parameter_that_does_not_accept_none_is_missing():
     )
 
 
+def test_required_setting_missing_from_an_entry_without_a_name_names_its_class():
+    assert _rejection({"class_name": "RequiredCountRecognizer"}) == (
+        "A RequiredCountRecognizer entry doesn't set ['count'], which "
+        "RequiredCountRecognizer requires."
+    )
+
+
 def test_required_supported_entities_is_set_only_by_supported_entities():
     entry = {"name": "EntitiesRecognizer"}
 
