@@ -16,6 +16,9 @@ from presidio_analyzer.nlp_engine import NoOpNlpEngine
 from presidio_analyzer.predefined_recognizers import SpacyRecognizer
 from presidio_analyzer.recognizer_registry import RecognizerRegistryProvider
 from presidio_analyzer.recognizer_registry.recognizers_loader_utils import RecognizerConfigurationLoader
+from presidio_analyzer.recognizer_registry.recognizers_loader_utils import (
+    PredefinedRecognizerNotFoundError,
+)
 from presidio_analyzer import RecognizerRegistry
 
 from tests.config_defaults_recognizer import ConfigDefaultsRecognizer
@@ -732,6 +735,22 @@ def test_bare_nlp_recognizer_name_stands_for_the_nlp_engine_recognizer(
         (type(recognizer).__name__, sorted(recognizer.supported_entities))
         for recognizer in registry.recognizers
     ] == expected_recognizers
+
+
+def test_unknown_bare_name_still_raises_with_an_nlp_engine(no_op_engine):
+    with pytest.raises(PredefinedRecognizerNotFoundError) as exc_info:
+        RecognizerRegistryProvider(
+            registry_configuration={
+                "supported_languages": ["en"],
+                "recognizers": ["CreditCardRecognizer", "credit_card"],
+            },
+            nlp_engine=no_op_engine,
+        ).create_recognizer_registry()
+
+    assert str(exc_info.value) == (
+        "Recognizer of name credit_card was not found in the list of recognizers "
+        "inheriting the EntityRecognizer class"
+    )
 
 
 def test_provider_builds_the_thresholds_it_validated():
