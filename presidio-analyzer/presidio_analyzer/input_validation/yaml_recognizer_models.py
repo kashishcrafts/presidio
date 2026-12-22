@@ -122,8 +122,6 @@ class BaseRecognizerConfig(BaseModel):
     (either in supported_language or have a supported_languages with length 1).
     :param supported_entity: Supported entity for this recognizer (legacy)
     :param supported_entities: List of supported entities for this recognizer.
-    :param country_code: ISO 3166-1 alpha-2 country of the recognizer. On a
-    predefined entry, it has to match the class's ``COUNTRY_CODE``.
     """
 
     # An entry can hold a secret, such as a token in model_kwargs, so errors
@@ -171,9 +169,6 @@ class BaseRecognizerConfig(BaseModel):
         default=None,
         description="Default and entity-specific score thresholds",
     )
-    country_code: Optional[str] = Field(
-        default=None, description="ISO 3166-1 alpha-2 country of the recognizer"
-    )
 
     @model_validator(mode="before")
     @classmethod
@@ -190,8 +185,7 @@ class BaseRecognizerConfig(BaseModel):
     @classmethod
     def validate_single_language(cls, v: Optional[str]) -> Optional[str]:
         """Validate single language code format."""
-        if v is not None:
-            validate_language_codes([v])
+        validate_language_codes([v])
         return v
 
     @model_validator(mode="after")
@@ -436,23 +430,19 @@ class PredefinedRecognizerConfig(BaseRecognizerConfig):
             )
         return self
 
-    @field_validator("country_code")
+    @field_validator("country_code", check_fields=False)
     @classmethod
     def validate_country_code_matches_class(
         cls, country_code: Optional[str]
     ) -> Optional[str]:
         """Reject a country_code that the recognizer's class doesn't declare.
 
-        Applies to the models that derive_config_model builds. The recognizers
-        whose entries are passed to the loader as configured (see
-        forwards_entry_keys) keep the loader's error instead.
+        Applies to the models that derive_config_model builds, which declare
+        ``country_code``. The recognizers whose entries are passed to the loader
+        as configured (see forwards_entry_keys) keep the loader's check instead.
         """
         recognizer_cls = cls.recognizer_class
-        if (
-            country_code is None
-            or recognizer_cls is None
-            or forwards_entry_keys(recognizer_cls)
-        ):
+        if country_code is None or forwards_entry_keys(recognizer_cls):
             return country_code
         class_code = getattr(recognizer_cls, "COUNTRY_CODE", None)
         if not country_code.strip():
@@ -807,9 +797,6 @@ class CustomRecognizerConfig(BaseRecognizerConfig):
 
         :param patterns: List of patterns
         """
-        # A deny-list entry has none; a validated entry holds them as null.
-        if patterns is None:
-            return patterns
         if patterns and not isinstance(patterns, list):
             raise ValueError(f"Patterns should be a list: {patterns}")
 
@@ -864,9 +851,13 @@ class RecognizerRegistryConfig(BaseModel):
     )
     # Each entry is an instance of its recognizer's derived model, so it's
     # serialized with that model's fields.
-    recognizers: List[Union[SerializeAsAny[BaseRecognizerConfig], str]] = Field(
-        default_factory=list, description="List of recognizer configurations"
-    )
+    recognizers: List[
+        Union[
+            SerializeAsAny[PredefinedRecognizerConfig],
+            SerializeAsAny[CustomRecognizerConfig],
+            str,
+        ]
+    ] = Field(default_factory=list, description="List of recognizer configurations")
 
     # Recognizer entries are validated as part of this model, so its errors
     # mustn't repeat their values either (see BaseRecognizerConfig).

@@ -126,9 +126,9 @@ class ConfigurationValidator:
     def _dump_recognizer_entry(recognizer: BaseRecognizerConfig) -> Dict[str, Any]:
         """Dump one recognizer entry with the settings it sets.
 
-        A constructor setting is dumped only when the entry sets it, so an
-        omitted one keeps the constructor default; a null it sets is kept (see
-        validate_recognizer_entry). A predefined entry has ``country_code``
+        An entry model dumps a constructor setting only when the entry sets it,
+        so an omitted one keeps the constructor default; a null it sets is kept
+        (see validate_recognizer_entry). A predefined entry has ``country_code``
         only when it sets it. The entries of recognizers that pass unknown keys
         to their constructors (see forwards_entry_keys) leave out None values,
         as their former models did. An omitted score_thresholds keeps the
@@ -136,7 +136,7 @@ class ConfigurationValidator:
         replaces them.
         """
         model = type(recognizer)
-        exclude = set(model.recognizer_parameters) - recognizer.model_fields_set
+        exclude = set()
         if (
             isinstance(recognizer, PredefinedRecognizerConfig)
             and "country_code" not in recognizer.model_fields_set

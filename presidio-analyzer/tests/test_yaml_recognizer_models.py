@@ -1179,3 +1179,16 @@ def test_registry_entry_must_name_an_existing_predefined_class(entry, expected):
         RecognizerRegistryConfig(recognizers=[entry])
 
     assert [(e["loc"], e["msg"]) for e in error.value.errors()] == [expected]
+
+
+def test_registry_entry_built_in_python_has_to_be_predefined_or_custom():
+    with pytest.raises(ValidationError) as error:
+        RecognizerRegistryConfig(
+            recognizers=[BaseRecognizerConfig(name="UsSsnRecognizer", type="predefind")]
+        )
+
+    assert [e["msg"] for e in error.value.errors()] == [
+        "Input should be a valid dictionary or instance of PredefinedRecognizerConfig",
+        "Input should be a valid dictionary or instance of CustomRecognizerConfig",
+        "Input should be a valid string",
+    ]

@@ -739,6 +739,37 @@ def test_predefined_entry_country_code_that_does_not_match_is_ignored_unless_str
     assert error.value.__cause__.errors()[0]["msg"] == f"Value error, {message}"
 
 
+def test_disabled_entry_passed_to_the_constructor_takes_any_country_code():
+    # YAML reads the unquoted Norwegian code NO as false. The loader checks
+    # this class's country_code only when the entry is enabled, as before.
+    registry = RecognizerRegistryProvider(
+        registry_configuration={
+            "supported_languages": ["en"],
+            "recognizers": [
+                yaml.safe_load(
+                    "name: GLiNERRecognizer\nenabled: false\ncountry_code: NO\n"
+                ),
+                "CreditCardRecognizer",
+            ],
+        }
+    ).create_recognizer_registry()
+
+    assert [type(r).__name__ for r in registry.recognizers] == ["CreditCardRecognizer"]
+
+
+def test_predefined_entry_built_in_python_leaves_out_country_code():
+    registry = RecognizerRegistryProvider(
+        registry_configuration={
+            "supported_languages": ["en"],
+            "recognizers": [
+                PredefinedRecognizerConfig(name="UsSsnRecognizer", country_code="uk")
+            ],
+        }
+    ).create_recognizer_registry()
+
+    assert [type(r).__name__ for r in registry.recognizers] == ["UsSsnRecognizer"]
+
+
 def test_country_code_of_an_entry_passed_to_the_constructor_must_match_the_class():
     # Entries of this class always reached the loader with their country_code.
     provider = RecognizerRegistryProvider(

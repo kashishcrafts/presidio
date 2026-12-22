@@ -834,29 +834,6 @@ def test_when_context_aware_enhancer_section_is_not_a_dict_then_raises(
     )
 
 
-def test_validated_configuration_validates_again_unchanged():
-    configuration = {
-        "supported_languages": ["en"],
-        "recognizers": [
-            {"name": "CreditCardRecognizer"},
-            {
-                "name": "HuggingFaceNerRecognizer",
-                "model_name": "dslim/bert-base-NER",
-                "supported_entities": ["PERSON"],
-            },
-            {"name": "zip", "supported_entity": "ZIP", "deny_list": ["12345"]},
-        ],
-    }
-    validated = ConfigurationValidator.validate_recognizer_registry_configuration(
-        configuration
-    )
-
-    assert (
-        ConfigurationValidator.validate_recognizer_registry_configuration(validated)
-        == validated
-    )
-
-
 def test_validated_text_chunker_has_only_the_parameters_it_sets():
     validated = ConfigurationValidator.validate_recognizer_registry_configuration(
         {

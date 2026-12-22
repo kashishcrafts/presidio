@@ -3,6 +3,7 @@
 import enum
 import logging
 import pickle
+import re
 from types import MappingProxyType
 from typing import Any, Dict, FrozenSet, List, Literal, Optional, Set, Tuple, Union
 
@@ -313,6 +314,28 @@ def test_setting_that_a_former_model_did_not_declare_takes_any_value(class_name)
     assert validated["recognizers"][0]["version"] == 1
 
 
+def test_dumped_configuration_leaves_out_the_settings_entries_do_not_set():
+    """Loaded again, it keeps constructor defaults and the registry's flags."""
+    configuration = RecognizerRegistryConfig(
+        supported_languages=["en"],
+        global_regex_flags=re.IGNORECASE,
+        recognizers=[{"name": "IbanRecognizer", "exact_match": True}],
+    )
+
+    (recognizer,) = (
+        RecognizerRegistryProvider(
+            registry_configuration=configuration.model_dump(exclude_none=True)
+        )
+        .create_recognizer_registry()
+        .recognizers
+    )
+
+    assert (recognizer.exact_match, recognizer.global_regex_flags) == (
+        True,
+        re.IGNORECASE,
+    )
+
+
 def test_omitted_setting_keeps_the_constructor_default():
     recognizer = _build({"name": "DerivedOptionRecognizer"}, strict=True)
 
@@ -423,6 +446,17 @@ def test_strict_registry_rejects_an_unknown_key_while_parsing():
         "DerivedOptionRecognizer entry 'DerivedOptionRecognizer' doesn't take "
         "['custom_optino']. Did you mean 'custom_option' instead of "
         f"'custom_optino'? Accepted keys: {DERIVED_OPTION_KEYS}."
+    )
+
+
+def test_unknown_key_message_shows_a_key_only_up_to_a_colon():
+    """In a YAML flow mapping, a value after a colon without a space joins the key."""
+    entry = yaml.safe_load("{name: DerivedOptionRecognizer, custom_option:token-1}")
+
+    assert _rejection(entry, strict=True) == (
+        "DerivedOptionRecognizer entry 'DerivedOptionRecognizer' doesn't take "
+        "['custom_option…']. Did you mean 'custom_option' instead of "
+        f"'custom_option…'? Accepted keys: {DERIVED_OPTION_KEYS}."
     )
 
 

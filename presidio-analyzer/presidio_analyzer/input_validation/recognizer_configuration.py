@@ -12,6 +12,7 @@ it a setting with no change to the configuration layer. Registry keys, such as
 import collections.abc
 import inspect
 import logging
+import re
 import types
 import typing
 import warnings
@@ -37,9 +38,11 @@ from typing import (
 from pydantic import (
     BaseModel,
     ConfigDict,
+    SerializerFunctionWrapHandler,
     StrictBool,
     TypeAdapter,
     ValidationError,
+    model_serializer,
     model_validator,
 )
 
@@ -66,6 +69,11 @@ _ENTITY_KEYS = ("supported_entity", "supported_entities")
 # Built into a text chunker from its settings by the registry, whatever the
 # recognizer, as before settings were derived from constructors.
 _TEXT_CHUNKER = "text_chunker"
+# Checked by the loader against the class's COUNTRY_CODE, as configured, for
+# the recognizers whose entries pass keys to their constructors.
+_COUNTRY_CODE = "country_code"
+# How much of an unknown key a message shows (see _key_label).
+_KEY_LABEL_LENGTH = 40
 
 _KEYWORD_KINDS = (
     inspect.Parameter.POSITIONAL_OR_KEYWORD,
@@ -323,7 +331,8 @@ def _derive_model(
 
     excluded = set(base.model_fields)
     if base is PredefinedRecognizerConfig:
-        excluded |= _CUSTOM_ONLY_KEYS
+        # country_code is a registry key there, checked against COUNTRY_CODE.
+        excluded |= _CUSTOM_ONLY_KEYS | {_COUNTRY_CODE}
     parameters = {
         name: parameter
         for name, parameter in constructor_parameters(recognizer_cls).items()
@@ -347,7 +356,15 @@ def _derive_model(
         "validate_required_settings": model_validator(mode="after")(
             _check_required_settings
         ),
+        "serialize_set_settings": model_serializer(mode="wrap")(
+            _serialize_set_settings
+        ),
     }
+    if base is PredefinedRecognizerConfig:
+        annotations[_COUNTRY_CODE] = (
+            Any if forwards_entry_keys(recognizer_cls) else Optional[str]
+        )
+        namespace[_COUNTRY_CODE] = None
     # A setting that the former model didn't declare reached the constructor as
     # configured, so it still takes any value.
     legacy = (
@@ -375,6 +392,20 @@ def _derive_model(
         bases,
         exec_body=lambda class_namespace: class_namespace.update(namespace),
     )
+
+
+def _serialize_set_settings(
+    self: BaseRecognizerConfig, handler: SerializerFunctionWrapHandler
+) -> Dict[str, Any]:
+    """Dump an entry, a method of its model, without the settings it doesn't set.
+
+    So a dumped entry that is loaded again keeps the constructor defaults, and
+    the registry's regex flags, for the settings it left out.
+    """
+    dumped = handler(self)
+    for name in set(type(self).recognizer_parameters) - self.model_fields_set:
+        dumped.pop(name, None)
+    return dumped
 
 
 def _reduce_entry(entry: BaseRecognizerConfig) -> Tuple[Any, ...]:
@@ -639,9 +670,24 @@ def _unknown_keys_message(
 ) -> str:
     """Name the unknown keys, likely typos and the accepted keys, not values."""
     accepted = sorted(model.model_fields)
-    message = f"{_entry_subject(model, entry)} doesn't take {unknown}."
-    for key in unknown:
-        match = get_close_matches(str(key), accepted, n=1, cutoff=TYPO_CUTOFF)
+    labels = [_key_label(key) for key in unknown]
+    message = f"{_entry_subject(model, entry)} doesn't take {labels}."
+    for label in labels:
+        stem = label.removesuffix("…")
+        match = get_close_matches(stem, accepted, n=1, cutoff=TYPO_CUTOFF)
         if match:
-            message += f" Did you mean '{match[0]}' instead of '{key}'?"
+            message += f" Did you mean '{match[0]}' instead of '{label}'?"
     return f"{message} Accepted keys: {accepted}."
+
+
+def _key_label(key: Any) -> str:
+    """Show an unknown key without what may follow it by mistake.
+
+    In a YAML flow mapping, a missing space after a colon makes the value part
+    of the key, as in ``{azure_ai_key:value}``. So a message shows only the
+    text before the first colon, equals sign or space, and at most
+    _KEY_LABEL_LENGTH characters, ending with an ellipsis where it cuts.
+    """
+    text = str(key)
+    label = re.split(r"[:=\s]", text, maxsplit=1)[0][:_KEY_LABEL_LENGTH]
+    return label if label == text else f"{label}…"
