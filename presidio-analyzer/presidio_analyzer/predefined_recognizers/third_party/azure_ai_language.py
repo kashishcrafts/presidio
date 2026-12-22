@@ -22,17 +22,20 @@ logger = logging.getLogger("presidio-analyzer")
 class AzureAILanguageRecognizerConfigRules(BaseModel):
     """Rules for AzureAILanguageRecognizer registry entries that types can't express.
 
-    An invalid key fails the entry rather than being ignored, because the
-    recognizer would then use the AZURE_AI_KEY environment variable instead.
+    An invalid key or endpoint fails the entry rather than being ignored,
+    because the recognizer would then use the AZURE_AI_KEY or AZURE_AI_ENDPOINT
+    environment variable instead.
     """
 
     @model_validator(mode="before")
     @classmethod
-    def validate_azure_ai_key(cls, entry: Any) -> Any:
-        """Reject a key that isn't text, or that the HTTP client would repeat."""
-        key = entry.get("azure_ai_key") if isinstance(entry, Mapping) else None
-        if key is not None and not isinstance(key, str):
-            raise ValueError("'azure_ai_key' has to be text.")
+    def validate_key_and_endpoint(cls, entry: Any) -> Any:
+        """Reject a key or endpoint that isn't text, or a key the client repeats."""
+        settings = entry if isinstance(entry, Mapping) else {}
+        for name in ("azure_ai_key", "azure_ai_endpoint"):
+            if settings.get(name) is not None and not isinstance(settings[name], str):
+                raise ValueError(f"'{name}' has to be text.")
+        key = settings.get("azure_ai_key")
         if is_malformed_secret(key):
             raise ValueError(
                 "'azure_ai_key' has surrounding whitespace or control characters. "

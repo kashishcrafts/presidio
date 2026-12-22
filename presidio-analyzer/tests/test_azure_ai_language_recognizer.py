@@ -126,7 +126,7 @@ def test_context_is_accepted():
     assert recognizer.context == ["patient", "record"]
 
 
-def _azure_registry(key):
+def _azure_registry(key, endpoint="https://example.cognitiveservices.azure.com/"):
     return RecognizerRegistryProvider(
         registry_configuration={
             "supported_languages": ["en"],
@@ -134,7 +134,7 @@ def _azure_registry(key):
                 {
                     "name": "AzureAILanguageRecognizer",
                     "azure_ai_key": key,
-                    "azure_ai_endpoint": "https://example.cognitiveservices.azure.com/",
+                    "azure_ai_endpoint": endpoint,
                 }
             ],
         }
@@ -150,21 +150,26 @@ def test_valid_yaml_azure_ai_key_is_accepted():
 
 
 @pytest.mark.parametrize(
-    "key, message",
+    "settings, message",
     [
         (
-            "key-0123\n",
+            {"key": "key-0123\n"},
             "'azure_ai_key' has surrounding whitespace or control characters. "
             "Remove them: the HTTP client would repeat such a key in its error "
             "messages.",
         ),
-        (1230123, "'azure_ai_key' has to be text."),
+        ({"key": 1230123}, "'azure_ai_key' has to be text."),
+        ({"key": "key-0123", "endpoint": 1230123}, "'azure_ai_endpoint' has to be text."),
     ],
+    ids=["key-with-newline", "key-not-text", "endpoint-not-text"],
 )
-def test_invalid_yaml_azure_ai_key_is_rejected_without_strict(key, message):
-    """Ignoring it would make the recognizer use AZURE_AI_KEY instead."""
+def test_invalid_yaml_azure_ai_key_or_endpoint_is_rejected_without_strict(
+    settings, message
+):
+    """Ignoring them would make the recognizer use the environment variables."""
     with pytest.raises(ValueError) as error:
-        _azure_registry(key)
+        _azure_registry(**settings)
 
     assert error.value.__cause__.errors()[0]["msg"] == f"Value error, {message}"
-    assert str(key).strip() not in f"{error.value} {error.value.__cause__}"
+    assert "1230123" not in f"{error.value} {error.value.__cause__}"
+    assert "key-0123" not in f"{error.value} {error.value.__cause__}"
