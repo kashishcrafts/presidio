@@ -1,6 +1,7 @@
 import logging
 import os
-from typing import List, Optional
+from collections.abc import Mapping
+from typing import Any, List, Optional
 
 try:
     from azure.ai.textanalytics import TextAnalyticsClient
@@ -9,7 +10,7 @@ try:
 except ImportError:
     TextAnalyticsClient = None
     AzureKeyCredential = None
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, model_validator
 
 from presidio_analyzer import AnalysisExplanation, RecognizerResult, RemoteRecognizer
 from presidio_analyzer._model_options import is_malformed_secret
@@ -19,19 +20,26 @@ logger = logging.getLogger("presidio-analyzer")
 
 
 class AzureAILanguageRecognizerConfigRules(BaseModel):
-    """Rules for AzureAILanguageRecognizer registry entries that types can't express."""
+    """Rules for AzureAILanguageRecognizer registry entries that types can't express.
 
-    @field_validator("azure_ai_key", check_fields=False)
+    An invalid key fails the entry rather than being ignored, because the
+    recognizer would then use the AZURE_AI_KEY environment variable instead.
+    """
+
+    @model_validator(mode="before")
     @classmethod
-    def validate_azure_ai_key(cls, key: Optional[str]) -> Optional[str]:
-        """Reject a key that the HTTP client would repeat in its error messages."""
+    def validate_azure_ai_key(cls, entry: Any) -> Any:
+        """Reject a key that isn't text, or that the HTTP client would repeat."""
+        key = entry.get("azure_ai_key") if isinstance(entry, Mapping) else None
+        if key is not None and not isinstance(key, str):
+            raise ValueError("'azure_ai_key' has to be text.")
         if is_malformed_secret(key):
             raise ValueError(
                 "'azure_ai_key' has surrounding whitespace or control characters. "
                 "Remove them: the HTTP client would repeat such a key in its error "
                 "messages."
             )
-        return key
+        return entry
 
 
 class AzureAILanguageRecognizer(RemoteRecognizer):

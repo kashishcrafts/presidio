@@ -126,31 +126,45 @@ def test_context_is_accepted():
     assert recognizer.context == ["patient", "record"]
 
 
-def test_yaml_azure_ai_key_with_surrounding_whitespace_is_rejected():
-    """The HTTP client would repeat such a key in its error messages."""
+def _azure_registry(key):
+    return RecognizerRegistryProvider(
+        registry_configuration={
+            "supported_languages": ["en"],
+            "recognizers": [
+                {
+                    "name": "AzureAILanguageRecognizer",
+                    "azure_ai_key": key,
+                    "azure_ai_endpoint": "https://example.cognitiveservices.azure.com/",
+                }
+            ],
+        }
+    )
+
+
+def test_valid_yaml_azure_ai_key_is_accepted():
     pytest.importorskip("azure.ai.textanalytics")
 
-    def azure_registry(key):
-        return RecognizerRegistryProvider(
-            registry_configuration={
-                "supported_languages": ["en"],
-                "recognizers": [
-                    {
-                        "name": "AzureAILanguageRecognizer",
-                        "azure_ai_key": key,
-                        "azure_ai_endpoint": "https://example.cognitiveservices.azure.com/",
-                    }
-                ],
-            }
-        )
+    (recognizer,) = _azure_registry("key-0123").create_recognizer_registry().recognizers
 
-    (recognizer,) = azure_registry("key-0123").create_recognizer_registry().recognizers
     assert isinstance(recognizer, AzureAILanguageRecognizer)
+
+
+@pytest.mark.parametrize(
+    "key, message",
+    [
+        (
+            "key-0123\n",
+            "'azure_ai_key' has surrounding whitespace or control characters. "
+            "Remove them: the HTTP client would repeat such a key in its error "
+            "messages.",
+        ),
+        (1230123, "'azure_ai_key' has to be text."),
+    ],
+)
+def test_invalid_yaml_azure_ai_key_is_rejected_without_strict(key, message):
+    """Ignoring it would make the recognizer use AZURE_AI_KEY instead."""
     with pytest.raises(ValueError) as error:
-        azure_registry("key-0123\n")
-    assert error.value.__cause__.errors()[0]["msg"] == (
-        "Value error, 'azure_ai_key' has surrounding whitespace or control "
-        "characters. Remove them: the HTTP client would repeat such a key in its "
-        "error messages."
-    )
-    assert "key-0123" not in f"{error.value} {error.value.__cause__}"
+        _azure_registry(key)
+
+    assert error.value.__cause__.errors()[0]["msg"] == f"Value error, {message}"
+    assert str(key).strip() not in f"{error.value} {error.value.__cause__}"
