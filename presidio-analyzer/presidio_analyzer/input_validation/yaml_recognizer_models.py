@@ -211,8 +211,9 @@ class BaseRecognizerConfig(BaseModel):
 
         if user_provided_both:
             name = self.name if self.name is not None else self.class_name
+            subject = f"Recognizer {name}" if name else "A recognizer entry"
             raise ValueError(
-                f"Recognizer {name} has both "
+                f"{subject} has both "
                 "'supported_entity' and 'supported_entities' specified."
             )
 
@@ -399,10 +400,12 @@ class PredefinedRecognizerConfig(BaseRecognizerConfig):
     """
 
     # A name that is set has to be text, as before: the None default only
-    # marks an entry without one, and isn't validated.
+    # marks an entry without one, isn't validated, and isn't dumped, so the
+    # name is derived again.
     name: str = Field(
         default=None,
         validate_default=False,
+        exclude_if=lambda name: name is None,
         description="Instance name for the recognizer",
     )
     type: str = Field(default="predefined", description="Type of recognizer")

@@ -1221,3 +1221,17 @@ def test_entry_built_from_a_recognizer_model_needs_a_name_or_a_class_name():
         "Value error, A predefined recognizer entry needs a 'name', or a "
         "'class_name' to derive its name from."
     ]
+
+
+def test_entry_without_a_name_or_a_class_name_is_named_generically_in_errors():
+    with pytest.raises(ValidationError) as error:
+        RecognizerRegistryConfig(
+            recognizers=[
+                {"supported_entity": "PERSON", "supported_entities": ["PERSON"]}
+            ]
+        )
+
+    assert [e["msg"] for e in error.value.errors()] == [
+        "Value error, A recognizer entry has both 'supported_entity' and "
+        "'supported_entities' specified."
+    ]

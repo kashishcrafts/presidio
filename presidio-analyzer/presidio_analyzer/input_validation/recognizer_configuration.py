@@ -402,12 +402,10 @@ def _serialize_set_settings(
     """Dump an entry, a method of its model, without the settings it doesn't set.
 
     So a dumped entry that is loaded again keeps the constructor defaults, and
-    the registry's regex flags, for the settings it left out, and a name it
-    left out is derived again.
+    the registry's regex flags, for the settings it left out.
     """
     dumped = handler(self)
-    unset = (set(type(self).recognizer_parameters) | {"name"}) - self.model_fields_set
-    for name in unset:
+    for name in set(type(self).recognizer_parameters) - self.model_fields_set:
         dumped.pop(name, None)
     return dumped
 

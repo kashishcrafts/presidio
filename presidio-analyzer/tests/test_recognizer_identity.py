@@ -76,6 +76,15 @@ AMBIGUOUS = [
         1,
         id="empty-name",
     ),
+    pytest.param(
+        [
+            {"class_name": "IdentityModelRecognizer"},
+            {"class_name": "IdentityModelRecognizer", "name": " "},
+        ],
+        "A recognizer of IdentityModelRecognizer has an empty name. " + SAME_MODEL,
+        2,
+        id="empty-name-and-same-model",
+    ),
 ]
 
 

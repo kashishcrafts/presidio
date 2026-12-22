@@ -303,8 +303,8 @@ recognizers:
     threshold: 0.7
 ```
 
-A configuration that breaks these rules, or that gives an entry an empty name,
-still loads, with a warning that names the problem. The next major release will
+A configuration that breaks these rules, or that leaves a recognizer with an
+empty name, still loads, with a warning that names the problem. The next major release will
 reject it; `strict: true` rejects it now. Only the recognizers that load count:
 a disabled entry, or a language or country the registry doesn't load, can't
 collide. The check covers the registry a configuration loads; recognizers added

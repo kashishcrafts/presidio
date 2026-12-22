@@ -90,12 +90,12 @@ def check_recognizer_identities(
         language = getattr(recognizer, "supported_language", None)
         if not isinstance(name, str) or not isinstance(language, str):
             continue
-        if not name.strip():
+        if name.strip():
+            by_name[(name, language)].append(recognizer)
+        else:
             problems.append(
                 f"A recognizer of {type(recognizer).__name__} has an empty name."
             )
-            continue
-        by_name[(name, language)].append(recognizer)
         model = getattr(recognizer, "model_name", None)
         if isinstance(model, str) and model.strip():
             by_model[(type(recognizer), model, language)].append(recognizer)
