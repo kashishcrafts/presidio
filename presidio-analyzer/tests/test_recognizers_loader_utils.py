@@ -1563,6 +1563,47 @@ def test_entry_regex_flags_that_cannot_be_combined_are_ignored_unless_strict(
     )
 
 
+def test_checking_entry_regex_flags_prints_nothing(capsys):
+    """Patterns compiled with the DEBUG flag print themselves."""
+    RecognizerRegistryProvider(
+        registry_configuration={
+            "supported_languages": ["en"],
+            "recognizers": [
+                {
+                    "name": "zip",
+                    "supported_entity": "ZIP",
+                    "patterns": [{"name": "zip", "regex": "\\d{5}", "score": 0.5}],
+                    "global_regex_flags": regex.DEBUG,
+                }
+            ],
+        }
+    )
+
+    assert capsys.readouterr().out == ""
+
+
+def test_disabled_entry_patterns_are_not_compiled_while_loading():
+    """As before, so a pattern that can't compile stops only its own entry."""
+    nested = "(" * 2000 + "Z" + ")" * 2000
+    registry = RecognizerRegistryProvider(
+        registry_configuration={
+            "supported_languages": ["en"],
+            "recognizers": [
+                {
+                    "name": "nested",
+                    "supported_entity": "NESTED",
+                    "enabled": False,
+                    "patterns": [{"name": "nested", "regex": nested, "score": 0.5}],
+                    "global_regex_flags": regex.IGNORECASE,
+                },
+                "CreditCardRecognizer",
+            ],
+        }
+    ).create_recognizer_registry()
+
+    assert [type(r).__name__ for r in registry.recognizers] == ["CreditCardRecognizer"]
+
+
 @pytest.mark.parametrize(
     "flags, expected", [(re.MULTILINE, re.MULTILINE), (None, 26)], ids=["set", "null"]
 )

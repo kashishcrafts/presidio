@@ -35,8 +35,10 @@ def check_regex_flags(flags: int, setting: str, regexes: Iterable[str] = ()) -> 
     :raises ValueError: If the flags can't be used together, or with a
         pattern's inline flags, such as ASCII and UNICODE.
     """
+    # Compiled without DEBUG, which would print each pattern.
+    probe = flags & ~re.DEBUG if isinstance(flags, int) else flags
     for regex in ("", *regexes):
-        if not _compiles(regex, flags) and _compiles(regex, 0):
+        if not _compiles(regex, probe) and _compiles(regex, 0):
             raise ValueError(
                 f"'{setting}' combines regex flags that can't be used together, "
                 "or with the inline flags of a pattern, such as ASCII and UNICODE."
@@ -48,7 +50,7 @@ def _compiles(regex: str, flags: int) -> bool:
     """Return True if the regex compiles with the flags."""
     try:
         re.compile(regex, flags)
-    except (re.error, KeyError, OverflowError, TypeError, ValueError):
+    except (re.error, KeyError, OverflowError, RecursionError, TypeError, ValueError):
         return False
     return True
 
@@ -63,14 +65,18 @@ class PatternRecognizerConfigRules(BaseModel):
     ) -> Optional[int]:
         """Reject flags that the patterns can't be compiled with.
 
-        A null keeps the registry's flags.
+        A null keeps the registry's flags. A disabled entry's patterns aren't
+        compiled, as they aren't when the registry loads.
         """
         if flags is None:
             return flags
-        patterns = info.data.get("patterns") or []
-        regexes = [pattern.get("regex") for pattern in patterns] + [
-            pattern.regex for pattern in getattr(cls.recognizer_class, "PATTERNS", [])
-        ]
+        regexes = []
+        if info.data.get("enabled", True):
+            patterns = info.data.get("patterns") or []
+            regexes = [pattern.get("regex") for pattern in patterns] + [
+                pattern.regex
+                for pattern in getattr(cls.recognizer_class, "PATTERNS", None) or []
+            ]
         return check_regex_flags(flags, "global_regex_flags", regexes)
 
 
