@@ -1,10 +1,10 @@
 import datetime
 import logging
 import os
-from typing import TYPE_CHECKING, ClassVar, Dict, List, Optional
+from typing import TYPE_CHECKING, ClassVar, Dict, Iterable, List, Optional
 
 import regex as re
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, ValidationInfo, field_validator
 
 from presidio_analyzer import (
     AnalysisExplanation,
@@ -22,23 +22,35 @@ logger = logging.getLogger("presidio-analyzer")
 REGEX_TIMEOUT_SECONDS = int(os.environ.get("REGEX_TIMEOUT_SECONDS", 60))
 
 
-def check_regex_flags(flags: int, setting: str) -> int:
-    """Return regex flags that patterns can be compiled with.
+def check_regex_flags(flags: int, setting: str, regexes: Iterable[str] = ()) -> int:
+    """Return regex flags that a recognizer's patterns can be compiled with.
+
+    A pattern that can't be compiled without the flags either isn't checked:
+    it fails when the recognizer uses it, as it would with any flags.
 
     :param flags: The regex flags.
     :param setting: The setting that holds them, named in the error.
+    :param regexes: The patterns compiled with the flags.
     :return: The flags.
-    :raises ValueError: If the flags can't be used together, such as ASCII and
-        UNICODE.
+    :raises ValueError: If the flags can't be used together, or with a
+        pattern's inline flags, such as ASCII and UNICODE.
     """
-    try:
-        re.compile("", flags)
-    except (KeyError, OverflowError, ValueError):
-        raise ValueError(
-            f"'{setting}' combines regex flags that can't be used together, such "
-            "as ASCII and UNICODE."
-        ) from None
+    for regex in ("", *regexes):
+        if not _compiles(regex, flags) and _compiles(regex, 0):
+            raise ValueError(
+                f"'{setting}' combines regex flags that can't be used together, "
+                "or with the inline flags of a pattern, such as ASCII and UNICODE."
+            )
     return flags
+
+
+def _compiles(regex: str, flags: int) -> bool:
+    """Return True if the regex compiles with the flags."""
+    try:
+        re.compile(regex, flags)
+    except (re.error, KeyError, OverflowError, TypeError, ValueError):
+        return False
+    return True
 
 
 class PatternRecognizerConfigRules(BaseModel):
@@ -46,9 +58,20 @@ class PatternRecognizerConfigRules(BaseModel):
 
     @field_validator("global_regex_flags", check_fields=False)
     @classmethod
-    def validate_global_regex_flags(cls, flags: int) -> int:
-        """Reject flags that patterns can't be compiled with."""
-        return check_regex_flags(flags, "global_regex_flags")
+    def validate_global_regex_flags(
+        cls, flags: Optional[int], info: ValidationInfo
+    ) -> Optional[int]:
+        """Reject flags that the patterns can't be compiled with.
+
+        A null keeps the registry's flags.
+        """
+        if flags is None:
+            return flags
+        patterns = info.data.get("patterns") or []
+        regexes = [pattern.get("regex") for pattern in patterns] + [
+            pattern.regex for pattern in getattr(cls.recognizer_class, "PATTERNS", [])
+        ]
+        return check_regex_flags(flags, "global_regex_flags", regexes)
 
 
 class PatternRecognizer(LocalRecognizer):

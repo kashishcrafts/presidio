@@ -1526,8 +1526,17 @@ INCOMPATIBLE_FLAGS = regex.ASCII | regex.UNICODE
             },
             "global_regex_flags",
         ),
+        (
+            {
+                "name": "zip",
+                "supported_entity": "ZIP",
+                "patterns": [{"name": "zip", "regex": "(?u)\\d{5}", "score": 0.5}],
+                "global_regex_flags": regex.ASCII,
+            },
+            "global_regex_flags",
+        ),
     ],
-    ids=["predefined", "custom"],
+    ids=["predefined", "custom", "custom-inline-flags"],
 )
 def test_entry_regex_flags_that_cannot_be_combined_are_ignored_unless_strict(
     entry, setting
@@ -1550,7 +1559,7 @@ def test_entry_regex_flags_that_cannot_be_combined_are_ignored_unless_strict(
     assert recognizer.global_regex_flags == GLOBAL_REGEX_FLAGS
     assert error.value.__cause__.errors()[0]["msg"] == (
         f"Value error, '{setting}' combines regex flags that can't be used "
-        "together, such as ASCII and UNICODE."
+        "together, or with the inline flags of a pattern, such as ASCII and UNICODE."
     )
 
 

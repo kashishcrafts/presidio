@@ -365,6 +365,8 @@ def _derive_model(
             Any if forwards_entry_keys(recognizer_cls) else Optional[str]
         )
         namespace[_COUNTRY_CODE] = None
+    if forwards_entry_keys(recognizer_cls):
+        namespace["model_dump"] = _dump_without_none
     # A setting that the former model didn't declare reached the constructor as
     # configured, so it still takes any value.
     legacy = (
@@ -406,6 +408,18 @@ def _serialize_set_settings(
     for name in set(type(self).recognizer_parameters) - self.model_fields_set:
         dumped.pop(name, None)
     return dumped
+
+
+def _dump_without_none(
+    self: BaseRecognizerConfig, *args: Any, **kwargs: Any
+) -> Dict[str, Any]:
+    """Dump an entry, a method of its model, without None values by default.
+
+    As the former model of the recognizer's entries did: its constructor takes
+    the entry's keys as configured, so a None would replace a default.
+    """
+    kwargs.setdefault("exclude_none", True)
+    return BaseModel.model_dump(self, *args, **kwargs)
 
 
 def _reduce_entry(entry: BaseRecognizerConfig) -> Tuple[Any, ...]:

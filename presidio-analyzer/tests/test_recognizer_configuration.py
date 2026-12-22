@@ -248,6 +248,18 @@ class AnyTextChunkerRecognizer(DerivedOptionRecognizer):
         super().__init__(**kwargs)
 
 
+class NullableFlagsRecognizer(PatternRecognizer):
+    """Takes regex flags annotated as main's PatternRecognizer annotated them."""
+
+    def __init__(self, global_regex_flags: Optional[int] = None, **kwargs):
+        super().__init__(
+            supported_entity="FLAGS_EXAMPLE",
+            deny_list=["REF1234"],
+            global_regex_flags=global_regex_flags,
+            **kwargs,
+        )
+
+
 class VariadicEntitiesRecognizer(LocalRecognizer):
     """Takes its entities as positional arguments, none by default."""
 
@@ -334,6 +346,26 @@ def test_dumped_configuration_leaves_out_the_settings_entries_do_not_set():
         True,
         re.IGNORECASE,
     )
+
+
+def test_entry_of_a_class_that_passed_keys_on_dumps_without_none_values():
+    """As its former model did, so the dump loads with the constructor defaults."""
+    configuration = RecognizerRegistryConfig(
+        recognizers=[{"name": "GLiNERRecognizer", "enabled": False, "threshold": 0.4}]
+    )
+
+    assert configuration.recognizers[0].model_dump() == {
+        "name": "GLiNERRecognizer",
+        "enabled": False,
+        "type": "predefined",
+        "threshold": 0.4,
+    }
+
+
+def test_null_regex_flags_take_the_registry_flags_where_the_parameter_accepts_none():
+    recognizer = _build({"name": "NullableFlagsRecognizer", "global_regex_flags": None})
+
+    assert recognizer.global_regex_flags == re.DOTALL | re.MULTILINE | re.IGNORECASE
 
 
 def test_omitted_setting_keeps_the_constructor_default():

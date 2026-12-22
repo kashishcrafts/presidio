@@ -45,9 +45,12 @@ class IbanRecognizerConfigRules(BaseModel):
 
     @field_validator("regex_flags", check_fields=False)
     @classmethod
-    def validate_regex_flags(cls, flags: int) -> int:
-        """Reject flags that patterns can't be compiled with."""
-        return check_regex_flags(flags, "regex_flags")
+    def validate_regex_flags(cls, flags: Optional[int]) -> Optional[int]:
+        """Reject flags that the patterns can't be compiled with."""
+        if flags is None:
+            return flags
+        regexes = [pattern.regex for pattern in cls.recognizer_class.PATTERNS]
+        return check_regex_flags(flags, "regex_flags", regexes)
 
 
 class IbanRecognizer(PatternRecognizer):

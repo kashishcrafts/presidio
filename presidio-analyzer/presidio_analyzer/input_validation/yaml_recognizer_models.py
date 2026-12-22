@@ -442,7 +442,11 @@ class PredefinedRecognizerConfig(BaseRecognizerConfig):
         as configured (see forwards_entry_keys) keep the loader's check instead.
         """
         recognizer_cls = cls.recognizer_class
-        if country_code is None or forwards_entry_keys(recognizer_cls):
+        if (
+            country_code is None
+            or recognizer_cls is None
+            or forwards_entry_keys(recognizer_cls)
+        ):
             return country_code
         class_code = getattr(recognizer_cls, "COUNTRY_CODE", None)
         if not country_code.strip():
