@@ -834,13 +834,14 @@ def test_when_context_aware_enhancer_section_is_not_a_dict_then_raises(
     )
 
 
-def test_validated_text_chunker_has_only_the_parameters_it_sets():
+@pytest.mark.parametrize("name", ["GLiNERRecognizer", "MedicalNERRecognizer"])
+def test_validated_text_chunker_has_only_the_parameters_it_sets(name):
     validated = ConfigurationValidator.validate_recognizer_registry_configuration(
         {
             "supported_languages": ["en"],
             "recognizers": [
                 {
-                    "name": "GLiNERRecognizer",
+                    "name": name,
                     "text_chunker": {"chunker_type": "character", "chunk_size": 200},
                 }
             ],

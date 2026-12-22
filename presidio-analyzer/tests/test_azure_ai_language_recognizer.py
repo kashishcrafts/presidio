@@ -141,8 +141,11 @@ def _azure_registry(key, endpoint="https://example.cognitiveservices.azure.com/"
     )
 
 
-def test_valid_yaml_azure_ai_key_is_accepted():
+def test_valid_yaml_azure_ai_key_and_endpoint_reach_the_recognizer(monkeypatch):
     pytest.importorskip("azure.ai.textanalytics")
+    # Without them, the recognizer can only be built from the entry's settings.
+    monkeypatch.delenv("AZURE_AI_KEY", raising=False)
+    monkeypatch.delenv("AZURE_AI_ENDPOINT", raising=False)
 
     (recognizer,) = _azure_registry("key-0123").create_recognizer_registry().recognizers
 

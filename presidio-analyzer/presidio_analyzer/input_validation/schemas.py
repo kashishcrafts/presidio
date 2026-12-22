@@ -14,6 +14,7 @@ from .yaml_recognizer_models import (
     ContextAwareEnhancerConfig,
     PredefinedRecognizerConfig,
     RecognizerRegistryConfig,
+    TextChunkerConfig,
     TextNormalizerConfig,
     forwards_entry_keys,
 )
@@ -131,9 +132,9 @@ class ConfigurationValidator:
         (see validate_recognizer_entry). A predefined entry has ``country_code``
         only when it sets it. The entries of recognizers that pass unknown keys
         to their constructors (see forwards_entry_keys) leave out None values,
-        as their former models did. An omitted score_thresholds keeps the
-        recognizer's own thresholds, while an explicit value, including null,
-        replaces them.
+        as their former models did, and a text chunker's settings leave them out
+        on every entry. An omitted score_thresholds keeps the recognizer's own
+        thresholds, while an explicit value, including null, replaces them.
         """
         model = type(recognizer)
         exclude = set()
@@ -148,6 +149,9 @@ class ConfigurationValidator:
             entry = recognizer.model_dump(exclude=exclude, exclude_none=True)
         else:
             entry = recognizer.model_dump(exclude=exclude)
+        chunker = getattr(recognizer, "text_chunker", None)
+        if "text_chunker" in entry and isinstance(chunker, TextChunkerConfig):
+            entry["text_chunker"] = chunker.model_dump(exclude_none=True)
         if "score_thresholds" in recognizer.model_fields_set:
             entry.setdefault("score_thresholds", None)
         else:
