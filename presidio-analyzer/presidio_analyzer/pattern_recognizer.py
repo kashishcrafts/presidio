@@ -32,16 +32,18 @@ def check_regex_flags(flags: int, setting: str, regexes: Iterable[str] = ()) -> 
     :param setting: The setting that holds them, named in the error.
     :param regexes: The patterns compiled with the flags.
     :return: The flags.
-    :raises ValueError: If the flags can't be used together, or with a
-        pattern's inline flags, such as ASCII and UNICODE.
+    :raises ValueError: If the patterns can't be compiled with the flags, for
+        example because they combine ASCII with UNICODE, or one conflicts with
+        a pattern's inline flags.
     """
-    # Compiled without DEBUG, which would print each pattern.
-    probe = flags & ~re.DEBUG if isinstance(flags, int) else flags
+    # Compiled without DEBUG, which would print each pattern. The complement of
+    # the int keeps flags the regex module doesn't know, which it rejects.
+    probe = flags & ~int(re.DEBUG) if isinstance(flags, int) else flags
     for regex in ("", *regexes):
         if not _compiles(regex, probe) and _compiles(regex, 0):
             raise ValueError(
-                f"'{setting}' combines regex flags that can't be used together, "
-                "or with the inline flags of a pattern, such as ASCII and UNICODE."
+                f"'{setting}' has regex flags that the patterns can't be compiled "
+                "with, for example ASCII together with UNICODE."
             )
     return flags
 

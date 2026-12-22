@@ -1517,6 +1517,7 @@ INCOMPATIBLE_FLAGS = regex.ASCII | regex.UNICODE
     "entry, setting",
     [
         ({"name": "IbanRecognizer", "regex_flags": INCOMPATIBLE_FLAGS}, "regex_flags"),
+        ({"name": "IbanRecognizer", "regex_flags": 2**64}, "regex_flags"),
         (
             {
                 "name": "zip",
@@ -1536,7 +1537,7 @@ INCOMPATIBLE_FLAGS = regex.ASCII | regex.UNICODE
             "global_regex_flags",
         ),
     ],
-    ids=["predefined", "custom", "custom-inline-flags"],
+    ids=["predefined", "predefined-too-large", "custom", "custom-inline-flags"],
 )
 def test_entry_regex_flags_that_cannot_be_combined_are_ignored_unless_strict(
     entry, setting
@@ -1558,8 +1559,8 @@ def test_entry_regex_flags_that_cannot_be_combined_are_ignored_unless_strict(
 
     assert recognizer.global_regex_flags == GLOBAL_REGEX_FLAGS
     assert error.value.__cause__.errors()[0]["msg"] == (
-        f"Value error, '{setting}' combines regex flags that can't be used "
-        "together, or with the inline flags of a pattern, such as ASCII and UNICODE."
+        f"Value error, '{setting}' has regex flags that the patterns can't be "
+        "compiled with, for example ASCII together with UNICODE."
     )
 
 
