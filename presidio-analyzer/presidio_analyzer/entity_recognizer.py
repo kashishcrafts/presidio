@@ -74,15 +74,6 @@ class EntityRecognizer:
     #: for a setting that a subclass may not take uses ``check_fields=False``.
     CONFIG_MODEL: ClassVar[Optional[Type[BaseModel]]] = None
 
-    #: Deprecated; removed in the next major release with the flat options it
-    #: serves. True on a class whose own ``__init__`` takes the keys of a
-    #: registry entry that aren't its parameters, as before settings were
-    #: derived from constructors: for example, flat options in ``**kwargs`` that
-    #: it doesn't pass on to its parent. Unless the registry is strict, such keys
-    #: still reach that ``__init__``, which warns about them or rejects them, and
-    #: its parents' parameters aren't settings of the entry.
-    CONFIG_PASS_THROUGH: ClassVar[bool] = False
-
     def __init__(
         self,
         supported_entities: List[str],

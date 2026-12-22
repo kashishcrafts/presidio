@@ -196,32 +196,56 @@ def test_yaml_regions_and_leniency_reach_the_recognizer_and_find_national_number
 
 
 @pytest.mark.parametrize(
-    "settings,message",
+    "key,value,message",
     [
         (
-            {"supported_regions": ["UK"]},
+            "supported_regions",
+            ["UK"],
             "'supported_regions' has codes that aren't phone regions, at index [0]. "
             "Use ISO 3166-1 alpha-2 codes, for example 'GB' for the United Kingdom "
             "or 'ES' for Spain.",
         ),
         (
-            {"supported_regions": []},
+            "supported_regions",
+            [],
             "'supported_regions' is empty, so the recognizer would never match. List "
             "at least one region, for example [ES], or remove the key to use the "
             "default regions.",
         ),
-        ({"leniency": 4}, "'leniency' must be from 0 (most lenient) to 3 (strictest)."),
+        ("leniency", 4, "'leniency' must be from 0 (most lenient) to 3 (strictest)."),
     ],
 )
-def test_invalid_yaml_regions_or_leniency_are_rejected(settings, message):
-    assert _rejection({"name": "PhoneRecognizer", **settings}) == message
+def test_invalid_yaml_regions_or_leniency_are_ignored_unless_strict(
+    key, value, message
+):
+    entry = {"name": "PhoneRecognizer", key: value}
+
+    with pytest.warns(DeprecationWarning) as caught:
+        (recognizer,) = _phone_registry(entry).create_recognizer_registry().recognizers
+
+    assert [
+        str(warning.message)
+        for warning in caught
+        if str(warning.message).startswith("PhoneRecognizer")
+    ] == [
+        f"PhoneRecognizer entry 'PhoneRecognizer' has invalid values for ['{key}'], "
+        "so these settings are ignored and the recognizer keeps its defaults: "
+        f"'{key}': {message.rstrip('.')}. Invalid values will be rejected in the "
+        "next major release; set strict: true in the registry configuration to "
+        "reject them now."
+    ]
+    assert (recognizer.supported_regions, recognizer.leniency) == (
+        PhoneRecognizer.DEFAULT_SUPPORTED_REGIONS,
+        1,
+    )
+    assert _rejection(entry, strict=True) == message
 
 
 def test_phone_rules_check_only_the_settings_a_subclass_takes():
     # ZaMobileNumberRecognizer takes leniency but not supported_regions.
     za_mobile = {"name": "ZaMobileNumberRecognizer", "supported_languages": ["en"]}
 
-    assert _rejection({**za_mobile, "leniency": 7}) == (
+    assert _rejection({**za_mobile, "leniency": 7}, strict=True) == (
         "'leniency' must be from 0 (most lenient) to 3 (strictest)."
     )
     assert _rejection({**za_mobile, "supported_regions": ["ZA"]}, strict=True).startswith(

@@ -3,11 +3,7 @@
 
 import pytest
 from presidio_analyzer.input_validation import derive_config_model
-from presidio_analyzer.predefined_recognizers import (
-    AzureOpenAILangExtractRecognizer,
-    GLiNERRecognizer,
-    HuggingFaceNerRecognizer,
-)
+from presidio_analyzer.predefined_recognizers import HuggingFaceNerRecognizer
 from presidio_analyzer.input_validation.yaml_recognizer_models import (
     BaseRecognizerConfig,
     CustomRecognizerConfig,
@@ -361,10 +357,7 @@ def test_langextract_config_selected_via_class_name():
 
 
 def test_langextract_config_azure_variant_selected():
-    """An AzureOpenAILangExtractRecognizer entry keeps ``config_path``.
-
-    It's validated by the model derived from that class's constructor.
-    """
+    """AzureOpenAILangExtractRecognizer also maps to the LangExtract config model."""
     config = RecognizerRegistryConfig(
         supported_languages=["en"],
         recognizers=[
@@ -377,9 +370,7 @@ def test_langextract_config_azure_variant_selected():
         ],
     )
     recognizer = config.recognizers[0]
-    assert isinstance(
-        recognizer, derive_config_model(AzureOpenAILangExtractRecognizer)
-    )
+    assert isinstance(recognizer, LangExtractRecognizerConfig)
     assert recognizer.config_path == "/path/to/azure_config.yml"
 
 
@@ -886,6 +877,7 @@ def test_custom_recognizer_with_language_no_global_languages():
 def test_recognizer_registry_config_custom_name_with_hf_class():
     """Test that class_name takes priority over name for config selection."""
     from presidio_analyzer.input_validation.yaml_recognizer_models import (
+        HuggingFaceRecognizerConfig,
         RecognizerRegistryConfig,
     )
 
@@ -905,7 +897,7 @@ def test_recognizer_registry_config_custom_name_with_hf_class():
     config = RecognizerRegistryConfig(**registry_config)
     recognizer = config.recognizers[0]
 
-    assert isinstance(recognizer, derive_config_model(HuggingFaceNerRecognizer))
+    assert isinstance(recognizer, HuggingFaceRecognizerConfig)
     assert recognizer.name == "CustomKoreanWorker"
     assert recognizer.class_name == "HuggingFaceNerRecognizer"
     assert recognizer.model_name == "TestModel/Ner"
@@ -914,6 +906,7 @@ def test_recognizer_registry_config_custom_name_with_hf_class():
 def test_gliner_recognizer_config_model_name():
     """Test that GLiNERRecognizer model_name is preserved through config validation."""
     from presidio_analyzer.input_validation.yaml_recognizer_models import (
+        GLiNERRecognizerConfig,
         RecognizerRegistryConfig,
     )
 
@@ -934,7 +927,7 @@ def test_gliner_recognizer_config_model_name():
     config = RecognizerRegistryConfig(**registry_config)
     recognizer = config.recognizers[0]
 
-    assert isinstance(recognizer, derive_config_model(GLiNERRecognizer))
+    assert isinstance(recognizer, GLiNERRecognizerConfig)
     assert recognizer.model_name == "custom/gliner-model"
     assert recognizer.threshold == 0.5
     assert recognizer.flat_ner is False

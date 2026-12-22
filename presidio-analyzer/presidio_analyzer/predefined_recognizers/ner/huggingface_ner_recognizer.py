@@ -19,8 +19,6 @@ import warnings
 from collections.abc import Mapping
 from typing import Any, Dict, List, Optional, Union
 
-from pydantic import StrictBool
-
 from presidio_analyzer import (
     AnalysisExplanation,
     LocalRecognizer,
@@ -116,8 +114,6 @@ class HuggingFaceNerRecognizer(LocalRecognizer):
         "DATE_TIME": "DATE_TIME",
     }
     DEFAULT_HF_TASK = "token-classification"
-    # Its **kwargs takes deprecated flat options, which it ignores with a warning.
-    CONFIG_PASS_THROUGH = True
     # Arguments that conflict with what this recognizer passes to transformers,
     # which its option blocks therefore can't set. device_map would conflict
     # with ``device``, also inside the pipeline's own model_kwargs, which
@@ -147,7 +143,7 @@ class HuggingFaceNerRecognizer(LocalRecognizer):
         label_prefixes: Optional[List[str]] = None,
         model_kwargs: Optional[Dict[str, Any]] = None,
         predict_kwargs: Optional[Dict[str, Any]] = None,
-        trust_remote_code: StrictBool = False,
+        trust_remote_code: bool = False,
         **kwargs,
     ):
         """Initialize the HuggingFace NER Recognizer.

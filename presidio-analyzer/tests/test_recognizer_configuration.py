@@ -11,6 +11,7 @@ import yaml
 from presidio_analyzer import LocalRecognizer, PatternRecognizer
 from presidio_analyzer.chunkers import BaseTextChunker, CharacterBasedTextChunker
 from presidio_analyzer.input_validation import (
+    ConfigurationValidator,
     RecognizerRegistryConfig,
     derive_config_model,
 )
@@ -88,14 +89,12 @@ class AnnotatedOptionsRecognizer(DerivedOptionRecognizer):
         labels: Set[str] = frozenset(),
         frozen: FrozenSet[str] = frozenset(),
         speed: Speed = Speed.FAST,
-        unresolved: "NotImportedAtRuntime" = None,  # noqa: F821
         **kwargs,
     ):
         self.pairs = pairs
         self.labels = labels
         self.frozen = frozen
         self.speed = speed
-        self.unresolved = unresolved
         super().__init__(**kwargs)
 
 
@@ -148,15 +147,11 @@ class TextAnnotatedOptionsRecognizer(DerivedOptionRecognizer):
         super().__init__(**kwargs)
 
 
-class DummyClient:
-    """A client that YAML can't build."""
+class RequiredCountRecognizer(DerivedOptionRecognizer):
+    """Requires a count, which can't be None."""
 
-
-class RequiredClientRecognizer(DerivedOptionRecognizer):
-    """Requires a client, which can't be None."""
-
-    def __init__(self, client: DummyClient, **kwargs):
-        self.client = client
+    def __init__(self, count: int, **kwargs):
+        self.count = count
         super().__init__(**kwargs)
 
 
@@ -201,16 +196,6 @@ class ChunkerMapRecognizer(DerivedOptionRecognizer):
         super().__init__(**kwargs)
 
 
-class TextChunkerMapRecognizer(DerivedOptionRecognizer):
-    """Names a mapping of chunkers text_chunker."""
-
-    def __init__(
-        self, text_chunker: Optional[Dict[str, BaseTextChunker]] = None, **kwargs
-    ):
-        self.chunkers = text_chunker
-        super().__init__(**kwargs)
-
-
 class ChunkerOrMapRecognizer(DerivedOptionRecognizer):
     """Takes a chunker or a mapping of chunkers."""
 
@@ -242,14 +227,6 @@ class BothEntityKeysRecognizer(LocalRecognizer):
     def analyze(self, text, entities, nlp_artifacts=None):
         """Find nothing."""
         return []
-
-
-class ChunkerOptionRecognizer(DerivedOptionRecognizer):
-    """Takes a text chunker under another name than text_chunker."""
-
-    def __init__(self, chunker: Optional[BaseTextChunker] = None, **kwargs):
-        self.chunker = chunker
-        super().__init__(**kwargs)
 
 
 class ChunkerOrNameRecognizer(DerivedOptionRecognizer):
@@ -323,6 +300,19 @@ def test_constructor_parameter_is_a_setting_without_a_schema_entry(class_name, v
     assert type(recognizer.custom_option) is type(value)
 
 
+@pytest.mark.parametrize("class_name", ["GLiNERRecognizer", "HuggingFaceNerRecognizer"])
+def test_setting_that_a_former_model_did_not_declare_takes_any_value(class_name):
+    """Entries of these recognizers passed it to the constructor as configured."""
+    validated = ConfigurationValidator.validate_recognizer_registry_configuration(
+        _configuration(
+            {"name": class_name, "model_name": "example/model", "version": 1},
+            strict=True,
+        )
+    )
+
+    assert validated["recognizers"][0]["version"] == 1
+
+
 def test_omitted_setting_keeps_the_constructor_default():
     recognizer = _build({"name": "DerivedOptionRecognizer"}, strict=True)
 
@@ -348,11 +338,35 @@ def test_null_reaches_a_setting_only_if_its_parameter_accepts_none(
     assert recognizer.ner_strength == strength
 
 
-def test_setting_with_the_wrong_type_is_rejected_while_parsing():
+def test_invalid_setting_is_ignored_with_a_warning_that_names_it(caplog):
+    caplog.set_level(logging.DEBUG, logger="presidio-analyzer")
+
+    with pytest.warns(DeprecationWarning) as caught:
+        recognizer = _build(
+            {"name": "TextAnnotatedOptionsRecognizer", "ratio": "value-not-logged"}
+        )
+
+    assert [
+        str(warning.message)
+        for warning in caught
+        if str(warning.message).startswith("TextAnnotatedOptionsRecognizer")
+    ] == [
+        "TextAnnotatedOptionsRecognizer entry 'TextAnnotatedOptionsRecognizer' has "
+        "invalid values for ['ratio'], so these settings are ignored and the "
+        "recognizer keeps its defaults: 'ratio': Input should be a valid number, "
+        "unable to parse string as a number. Invalid values will be rejected in the "
+        "next major release; set strict: true in the registry configuration to "
+        "reject them now."
+    ]
+    assert recognizer.ratio == 0.5
+    assert "value-not-logged" not in caplog.text
+
+
+def test_strict_registry_rejects_an_invalid_setting_while_parsing():
     with pytest.raises(ValueError) as error:
         RecognizerRegistryProvider(
             registry_configuration=_configuration(
-                {"name": "CreditCardRecognizer", "replacement_pairs": 1}
+                {"name": "CreditCardRecognizer", "replacement_pairs": 1}, strict=True
             )
         )
 
@@ -369,7 +383,6 @@ def test_yaml_values_are_converted_to_the_annotated_types():
             "labels": ["x", "x"],
             "frozen": ["y"],
             "speed": "slow",
-            "unresolved": {"kept": "as is"},
         },
         strict=True,
     )
@@ -378,7 +391,6 @@ def test_yaml_values_are_converted_to_the_annotated_types():
     assert recognizer.labels == {"x"}
     assert (type(recognizer.frozen), recognizer.frozen) == (frozenset, {"y"})
     assert recognizer.speed is Speed.SLOW
-    assert recognizer.unresolved == {"kept": "as is"}
 
 
 def test_unknown_key_is_ignored_with_a_warning_that_names_it(caplog):
@@ -530,7 +542,7 @@ def test_trust_remote_code_takes_only_a_yaml_boolean():
     entry = {"name": "RemoteCodeOptionRecognizer"}
 
     assert _build({**entry, "trust_remote_code": True}).trust_remote_code is True
-    assert _rejection({**entry, "trust_remote_code": "false"}) == (
+    assert _rejection({**entry, "trust_remote_code": "true"}, strict=True) == (
         "Input should be a valid boolean"
     )
 
@@ -564,26 +576,39 @@ def test_validated_configuration_can_be_pickled():
     assert pickle.loads(pickle.dumps(configuration)) == configuration
 
 
-def test_class_typed_setting_takes_any_value_without_its_optional_dependency():
-    client = object()
+def test_client_parameter_is_not_a_setting():
+    """A client can't be built from YAML, even without its optional dependency."""
+    entry = {"name": "ClientOptionRecognizer", "client": "a-client"}
 
-    assert _build({"name": "ClientOptionRecognizer", "client": client}).client is client
+    with pytest.warns(DeprecationWarning):
+        recognizer = _build(entry)
+
+    assert recognizer.client is None
+    assert _rejection(entry, strict=True).startswith(
+        "ClientOptionRecognizer entry 'ClientOptionRecognizer' doesn't take "
+        "['client']."
+    )
 
 
 def test_annotation_that_cannot_be_resolved_leaves_the_others_typed():
     entry = {"name": "TextAnnotatedOptionsRecognizer"}
 
-    assert _rejection({**entry, "ratio": "not-numeric"}) == (
+    assert _rejection({**entry, "ratio": "not-numeric"}, strict=True) == (
         "Input should be a valid number, unable to parse string as a number"
     )
     # A null for a parameter that doesn't accept None keeps its default.
     assert _build({**entry, "ratio": None}).ratio == 0.5
+    # Only type checkers can resolve it, so it names a class YAML can't build.
+    assert _rejection({**entry, "unresolved": "value"}, strict=True).startswith(
+        "TextAnnotatedOptionsRecognizer entry 'TextAnnotatedOptionsRecognizer' "
+        "doesn't take ['unresolved']."
+    )
 
 
 def test_null_for_a_required_parameter_that_does_not_accept_none_is_missing():
-    assert _rejection({"name": "RequiredClientRecognizer", "client": None}) == (
-        "RequiredClientRecognizer entry 'RequiredClientRecognizer' doesn't set "
-        "['client'], which RequiredClientRecognizer requires."
+    assert _rejection({"name": "RequiredCountRecognizer", "count": None}) == (
+        "RequiredCountRecognizer entry 'RequiredCountRecognizer' doesn't set "
+        "['count'], which RequiredCountRecognizer requires."
     )
 
 
@@ -632,18 +657,13 @@ def test_entry_as_a_mapping_or_with_a_bytes_name_is_validated(entry, subject):
 
 
 @pytest.mark.parametrize(
-    "class_name, setting",
-    [
-        ("ChunkerOptionRecognizer", "chunker"),
-        ("ChunkerOrNameRecognizer", "text_chunker"),
-        ("AnyTextChunkerRecognizer", "text_chunker"),
-    ],
+    "class_name", ["ChunkerOrNameRecognizer", "AnyTextChunkerRecognizer"]
 )
-def test_chunker_parameter_gets_a_chunker(class_name, setting):
+def test_text_chunker_parameter_gets_a_chunker(class_name):
     recognizer = _build(
         {
             "name": class_name,
-            setting: {
+            "text_chunker": {
                 "chunker_type": "character",
                 "chunk_size": 100,
                 "chunk_overlap": 10,
@@ -669,17 +689,12 @@ def test_derived_model_requires_the_settings_of_an_enabled_entry():
 
 
 @pytest.mark.parametrize(
-    "class_name, setting",
-    [
-        ("ChunkerMapRecognizer", "chunkers"),
-        ("TextChunkerMapRecognizer", "text_chunker"),
-        ("ChunkerOrMapRecognizer", "chunkers"),
-    ],
+    "class_name", ["ChunkerMapRecognizer", "ChunkerOrMapRecognizer"]
 )
-def test_container_of_chunkers_takes_the_value_as_configured(class_name, setting):
+def test_other_chunker_parameter_takes_the_value_as_configured(class_name):
     chunkers = {"en": {"chunker_type": "character", "chunk_size": 100}}
 
-    assert _build({"name": class_name, setting: chunkers}).chunkers == chunkers
+    assert _build({"name": class_name, "chunkers": chunkers}).chunkers == chunkers
 
 
 def test_plural_entity_sets_the_singular_only_where_the_registry_converts_it():

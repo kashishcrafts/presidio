@@ -690,11 +690,51 @@ def test_strict_registry_applies_score_thresholds_to_a_class_without_that_parame
     ] == THRESHOLD_TEST_MATCH
 
 
-def test_predefined_entry_country_code_must_match_the_class():
+def test_predefined_entry_country_code_that_does_not_match_is_ignored_unless_strict():
+    def ssn_registry(strict=False):
+        return RecognizerRegistryProvider(
+            registry_configuration={
+                "supported_languages": ["en"],
+                "strict": strict,
+                "recognizers": [{"name": "UsSsnRecognizer", "country_code": "uk"}],
+            }
+        )
+
+    with pytest.warns(DeprecationWarning) as caught:
+        registry = ssn_registry().create_recognizer_registry()
+
+    assert [
+        str(warning.message)
+        for warning in caught
+        if str(warning.message).startswith("UsSsnRecognizer")
+    ] == [
+        "UsSsnRecognizer entry 'UsSsnRecognizer' has invalid values for "
+        "['country_code'], so these settings are ignored and the recognizer keeps "
+        "its defaults: 'country_code': 'country_code' doesn't match the country of "
+        "UsSsnRecognizer, 'us'. Invalid values will be rejected in the next major "
+        "release; set strict: true in the registry configuration to reject them now."
+    ]
+    assert [type(r).__name__ for r in registry.recognizers] == ["UsSsnRecognizer"]
+    with pytest.raises(ValueError) as error:
+        ssn_registry(strict=True)
+    assert error.value.__cause__.errors()[0]["msg"] == (
+        "Value error, 'country_code' doesn't match the country of UsSsnRecognizer, "
+        "'us'."
+    )
+
+
+def test_country_code_of_an_entry_passed_to_the_constructor_must_match_the_class():
+    # Entries of this class always reached the loader with their country_code.
     provider = RecognizerRegistryProvider(
         registry_configuration={
             "supported_languages": ["en"],
-            "recognizers": [{"name": "UsSsnRecognizer", "country_code": "uk"}],
+            "recognizers": [
+                {
+                    "name": "HuggingFaceNerRecognizer",
+                    "model_name": "dslim/bert-base-NER",
+                    "country_code": "us",
+                }
+            ],
         }
     )
 
@@ -702,9 +742,10 @@ def test_predefined_entry_country_code_must_match_the_class():
         provider.create_recognizer_registry()
 
     assert str(error.value) == (
-        "Recognizer 'UsSsnRecognizer': YAML ``country_code: 'uk'`` disagrees with "
-        "class-level ``UsSsnRecognizer.COUNTRY_CODE = 'us'``. The class attribute "
-        "is the source of truth — update one to match the other."
+        "Recognizer 'HuggingFaceNerRecognizer': YAML declares ``country_code: "
+        "'us'`` but the recognizer class HuggingFaceNerRecognizer has no "
+        "``COUNTRY_CODE`` attribute. Set ``COUNTRY_CODE = 'us'`` on the class, or "
+        "remove the YAML field."
     )
 
 

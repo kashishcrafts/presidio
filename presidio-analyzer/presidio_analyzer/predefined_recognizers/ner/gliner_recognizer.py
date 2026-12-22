@@ -67,8 +67,6 @@ class GLiNERRecognizer(LocalRecognizer):
     """GLiNER model based entity recognizer."""
 
     CONFIG_MODEL = GLiNERRecognizerConfigRules
-    # Its **kwargs takes deprecated flat options for GLiNER.from_pretrained.
-    CONFIG_PASS_THROUGH = True
 
     # Arguments this recognizer passes to GLiNER itself, which its option
     # blocks therefore can't set.

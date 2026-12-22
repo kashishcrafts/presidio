@@ -1508,20 +1508,26 @@ def test_loader_passes_a_null_only_to_a_parameter_that_accepts_none():
     assert spacy.date_time_digit_length_limit is None
 
 
-def test_null_regex_flags_take_the_registry_flags():
+@pytest.mark.parametrize(
+    "flags, expected", [(re.MULTILINE, re.MULTILINE), (None, 26)], ids=["set", "null"]
+)
+def test_loader_keeps_the_regex_flags_an_entry_sets(flags, expected):
     iban, custom = RecognizerListLoader.get(
         [
-            {"name": "IbanRecognizer", "type": "predefined", "regex_flags": None},
+            {"name": "IbanRecognizer", "type": "predefined", "regex_flags": flags},
             {
                 "name": "zip",
                 "type": "custom",
                 "supported_entity": "ZIP",
                 "deny_list": ["12345"],
-                "global_regex_flags": None,
+                "global_regex_flags": flags,
             },
         ],
         ["en"],
         26,
     )
 
-    assert (iban.global_regex_flags, custom.global_regex_flags) == (26, 26)
+    assert (iban.global_regex_flags, custom.global_regex_flags) == (
+        expected,
+        expected,
+    )

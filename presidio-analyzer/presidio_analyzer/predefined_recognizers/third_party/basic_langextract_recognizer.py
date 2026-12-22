@@ -26,8 +26,6 @@ class BasicLangExtractRecognizer(LangExtractRecognizer):
 
     # LLM recognizers don't use context words; the prompt file guides them.
     APPLIES_CONTEXT = False
-    # Its **kwargs takes deprecated flat options, which it ignores with a warning.
-    CONFIG_PASS_THROUGH = True
 
     DEFAULT_CONFIG_PATH = (
         Path(__file__).parent.parent.parent / "conf" / "langextract_config_basic.yaml"

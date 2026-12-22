@@ -449,10 +449,11 @@ def test_when_validation_raises_then_iban_candidate_not_logged(recognizer, caplo
 def test_yaml_bos_eos_takes_only_regex_anchors():
     """bos_eos becomes part of a regex, so YAML may set only anchors."""
 
-    def iban_registry(bos_eos):
+    def iban_registry(bos_eos, strict=False):
         return RecognizerRegistryProvider(
             registry_configuration={
                 "supported_languages": ["en"],
+                "strict": strict,
                 "recognizers": [
                     {"name": "IbanRecognizer", "exact_match": True, "bos_eos": bos_eos}
                 ],
@@ -467,8 +468,14 @@ def test_yaml_bos_eos_takes_only_regex_anchors():
     assert [(r.entity_type, r.start, r.end, r.score) for r in results] == [
         ("IBAN_CODE", 11, 38, 1.0)
     ]
+    # Ignored with a warning, so the default anchors apply.
+    with pytest.warns(DeprecationWarning):
+        (recognizer,) = (
+            iban_registry(["(a+)+", "$"]).create_recognizer_registry().recognizers
+        )
+    assert recognizer.BOSEOS == ("^", "$")
     with pytest.raises(ValueError) as error:
-        iban_registry(["(a+)+", "$"])
+        iban_registry(["(a+)+", "$"], strict=True)
     assert error.value.__cause__.errors()[0]["msg"] == (
         "Value error, 'bos_eos' takes only regex anchors: '^', '\\A' or '' before "
         "the IBAN, and '$', '\\Z' or '' after it."

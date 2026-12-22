@@ -12,6 +12,7 @@ from typing import (
     Literal,
     Mapping,
     Optional,
+    Type,
     Union,
 )
 
@@ -20,11 +21,9 @@ from pydantic import (
     ConfigDict,
     Field,
     SerializeAsAny,
-    SerializerFunctionWrapHandler,
     StrictBool,
     ValidationInfo,
     field_validator,
-    model_serializer,
     model_validator,
 )
 
@@ -264,11 +263,6 @@ class TextChunkerConfig(BaseModel):
     max_tokens: Optional[int] = Field(None, description="Max tokens per chunk")
     overlap_tokens: Optional[int] = Field(None, description="Token overlap")
 
-    @model_serializer(mode="wrap")
-    def drop_unset_parameters(self, handler: SerializerFunctionWrapHandler):
-        """Leave out the parameters that are None: the chunker's defaults apply."""
-        return {key: value for key, value in handler(self).items() if value is not None}
-
     @model_validator(mode="after")
     def validate_params_match_chunker_type(self):
         """Reject params that don't belong to the selected chunker_type.
@@ -442,12 +436,72 @@ class PredefinedRecognizerConfig(BaseRecognizerConfig):
             )
         return self
 
+    @field_validator("country_code")
+    @classmethod
+    def validate_country_code_matches_class(
+        cls, country_code: Optional[str]
+    ) -> Optional[str]:
+        """Reject a country_code that the recognizer's class doesn't declare.
 
-class HuggingFaceRecognizerConfig(PredefinedRecognizerConfig):
+        Applies to the models that derive_config_model builds. The recognizers
+        whose entries are passed to the loader as configured (see
+        forwards_entry_keys) keep the loader's error instead.
+        """
+        recognizer_cls = cls.recognizer_class
+        if (
+            country_code is None
+            or recognizer_cls is None
+            or forwards_entry_keys(recognizer_cls)
+        ):
+            return country_code
+        class_code = getattr(recognizer_cls, "COUNTRY_CODE", None)
+        if not country_code.strip():
+            raise ValueError("'country_code' has to be a non-empty country code.")
+        if not isinstance(class_code, str):
+            raise ValueError(
+                f"{recognizer_cls.__name__} has no country, so it can't take "
+                "'country_code'."
+            )
+        if country_code.strip().lower() != class_code.lower():
+            raise ValueError(
+                f"'country_code' doesn't match the country of "
+                f"{recognizer_cls.__name__}, '{class_code}'."
+            )
+        return country_code
+
+
+class _LegacyEntryModel(type(BaseModel)):
+    """Match a deprecated per-recognizer model to the entries that replace it.
+
+    An entry of HuggingFaceNerRecognizer, for example, is an instance of the
+    model that derive_config_model builds, and isinstance and issubclass still
+    match it to HuggingFaceRecognizerConfig, the model that validated it before.
+    These models are removed in the next major release.
+    """
+
+    def __instancecheck__(cls, instance: Any) -> bool:
+        return super().__instancecheck__(instance) or cls.__subclasscheck__(
+            type(instance)
+        )
+
+    def __subclasscheck__(cls, subclass: type) -> bool:
+        if super().__subclasscheck__(subclass):
+            return True
+        recognizer_cls = getattr(subclass, "recognizer_class", None)
+        return (
+            isinstance(recognizer_cls, type)
+            and _LEGACY_ENTRY_MODELS.get(recognizer_cls.__name__) is cls
+        )
+
+
+class HuggingFaceRecognizerConfig(
+    PredefinedRecognizerConfig, metaclass=_LegacyEntryModel
+):
     """Configuration specifically for HuggingFace NER models.
 
-    Deprecated: kept for imports. Registry entries of HuggingFaceNerRecognizer
-    are validated by the model derive_config_model builds from its constructor.
+    Deprecated: registry entries of HuggingFaceNerRecognizer are validated by
+    the model derive_config_model builds from its constructor, whose instances
+    isinstance still matches to this class.
     """
 
     model_config = ConfigDict(extra="allow")
@@ -517,11 +571,12 @@ class HuggingFaceRecognizerConfig(PredefinedRecognizerConfig):
         return result
 
 
-class GLiNERRecognizerConfig(PredefinedRecognizerConfig):
+class GLiNERRecognizerConfig(PredefinedRecognizerConfig, metaclass=_LegacyEntryModel):
     """Configuration specifically for GLiNER models.
 
-    Deprecated: kept for imports. Registry entries of GLiNERRecognizer are
-    validated by the model derive_config_model builds from its constructor.
+    Deprecated: registry entries of GLiNERRecognizer are validated by the model
+    derive_config_model builds from its constructor, whose instances isinstance
+    still matches to this class.
     """
 
     model_config = ConfigDict(extra="allow")
@@ -604,13 +659,15 @@ class GLiNERRecognizerConfig(PredefinedRecognizerConfig):
         return result
 
 
-class LangExtractRecognizerConfig(PredefinedRecognizerConfig):
+class LangExtractRecognizerConfig(
+    PredefinedRecognizerConfig, metaclass=_LegacyEntryModel
+):
     """Configuration for language model (LangExtract) recognizers.
 
-    Deprecated: kept for imports. Registry entries of
-    ``BasicLangExtractRecognizer`` and ``AzureOpenAILangExtractRecognizer``
-    are validated by the models derive_config_model builds from their
-    constructors, which include ``config_path``.
+    Deprecated: registry entries of ``BasicLangExtractRecognizer`` and
+    ``AzureOpenAILangExtractRecognizer`` are validated by the models
+    derive_config_model builds from their constructors, whose instances
+    isinstance still matches to this class.
     """
 
     model_config = ConfigDict(extra="allow")
@@ -628,6 +685,40 @@ class LangExtractRecognizerConfig(PredefinedRecognizerConfig):
         """
         kwargs.setdefault("exclude_none", True)
         return super().model_dump(*args, **kwargs)
+
+
+# The recognizers whose entries these models validated before entries were
+# derived from constructors, passing every key they don't declare to the
+# constructor as configured (the deprecated CONFIG_MODEL_MAP).
+_LEGACY_ENTRY_MODELS = {
+    "HuggingFaceNerRecognizer": HuggingFaceRecognizerConfig,
+    "GLiNERRecognizer": GLiNERRecognizerConfig,
+    "BasicLangExtractRecognizer": LangExtractRecognizerConfig,
+    "AzureOpenAILangExtractRecognizer": LangExtractRecognizerConfig,
+}
+
+
+def forwards_entry_keys(recognizer_cls: type) -> bool:
+    """Return True if a recognizer's entries pass unknown keys to its constructor.
+
+    These are the recognizers whose entries a dedicated model validated before
+    entries were derived from constructors (HuggingFaceNerRecognizer,
+    GLiNERRecognizer and the LangExtract recognizers). As then, the keys their
+    model doesn't declare reach the constructor as configured, and the
+    constructor's ``**kwargs`` take them rather than passing them to the
+    parent class. Deprecated, with flat model options.
+
+    :param recognizer_cls: The recognizer class.
+    """
+    return recognizer_cls.__name__ in _LEGACY_ENTRY_MODELS
+
+
+def legacy_entry_model(recognizer_cls: type) -> Optional[Type[BaseModel]]:
+    """Return the model that validated a recognizer's entries before, if any.
+
+    :param recognizer_cls: The recognizer class.
+    """
+    return _LEGACY_ENTRY_MODELS.get(recognizer_cls.__name__)
 
 
 class CustomRecognizerConfig(BaseRecognizerConfig):
@@ -1028,14 +1119,9 @@ def __getattr__(name: str) -> Any:
     if name != "CONFIG_MODEL_MAP":
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     warnings.warn(
-        "CONFIG_MODEL_MAP is deprecated and no longer used; registry entries are "
-        "validated by derive_config_model(recognizer_class).",
+        "CONFIG_MODEL_MAP is deprecated and no longer selects models; registry "
+        "entries are validated by derive_config_model(recognizer_class).",
         DeprecationWarning,
         stacklevel=2,
     )
-    return {
-        "HuggingFaceNerRecognizer": HuggingFaceRecognizerConfig,
-        "GLiNERRecognizer": GLiNERRecognizerConfig,
-        "BasicLangExtractRecognizer": LangExtractRecognizerConfig,
-        "AzureOpenAILangExtractRecognizer": LangExtractRecognizerConfig,
-    }
+    return dict(_LEGACY_ENTRY_MODELS)

@@ -2,7 +2,6 @@ import pytest
 
 from tests import assert_result
 from presidio_analyzer.predefined_recognizers import CreditCardRecognizer
-from presidio_analyzer.recognizer_registry import RecognizerRegistryProvider
 
 # https://www.datatrans.ch/showcase/test-cc-numbers
 # https://www.freeformatter.com/credit-card-number-generator-validator.html
@@ -90,41 +89,3 @@ def test_when_all_credit_cards_then_succeed(
         assert res.score == expected_score
     for res, (start, end) in zip(results, expected_res):
         assert_result(res, entities[0], start, end, max_score)
-
-
-def test_yaml_replacement_pairs_have_to_leave_digits_only():
-    """The checksum reads digits, so the pairs have to remove the separators."""
-
-    def card_registry(pairs):
-        return RecognizerRegistryProvider(
-            registry_configuration={
-                "supported_languages": ["en"],
-                "recognizers": [
-                    {"name": "CreditCardRecognizer", "replacement_pairs": pairs}
-                ],
-            }
-        )
-
-    (recognizer,) = (
-        card_registry([["-", " "], [" ", ""], [".", ""]])
-        .create_recognizer_registry()
-        .recognizers
-    )
-    results = recognizer.analyze("card 4111 1111 1111 1111 ok", ["CREDIT_CARD"])
-    assert recognizer.replacement_pairs == [("-", " "), (" ", ""), (".", "")]
-    assert [(r.entity_type, r.start, r.end, r.score) for r in results] == [
-        ("CREDIT_CARD", 5, 24, 1.0)
-    ]
-    # Spaces kept; dashes removed only after a 1; digits replaced.
-    for pairs in (
-        [["-", ""]],
-        [["1-", "1"], [" ", ""]],
-        [["-", ""], [" ", ""], ["000", "O"]],
-    ):
-        with pytest.raises(ValueError) as error:
-            card_registry(pairs)
-        assert error.value.__cause__.errors()[0]["msg"] == (
-            "Value error, 'replacement_pairs' replaces the recognizer's own pairs, "
-            "so it has to remove '-' and ' ' as well, and replace no digits: the "
-            "card number's checksum reads digits only."
-        )

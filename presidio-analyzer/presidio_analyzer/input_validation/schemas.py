@@ -12,8 +12,10 @@ from . import validate_language_codes
 from .yaml_recognizer_models import (
     BaseRecognizerConfig,
     ContextAwareEnhancerConfig,
+    PredefinedRecognizerConfig,
     RecognizerRegistryConfig,
     TextNormalizerConfig,
+    forwards_entry_keys,
 )
 
 
@@ -102,9 +104,15 @@ class ConfigurationValidator:
     def _dump_recognizer_registry_configuration(
         validated_config: RecognizerRegistryConfig,
     ) -> Dict[str, Any]:
-        """Dump registry config while preserving recognizer-specific dump rules."""
+        """Dump registry config while preserving recognizer-specific dump rules.
+
+        ``strict`` is dumped only when the configuration sets it.
+        """
+        exclude = {"recognizers"}
+        if "strict" not in validated_config.model_fields_set:
+            exclude.add("strict")
         dumped_config = validated_config.model_dump(
-            exclude_unset=False, exclude={"recognizers"}
+            exclude_unset=False, exclude=exclude
         )
         dumped_config["recognizers"] = [
             recognizer
@@ -120,15 +128,26 @@ class ConfigurationValidator:
 
         A constructor setting is dumped only when the entry sets it, so an
         omitted one keeps the constructor default; a null it sets is kept (see
-        validate_recognizer_entry). An omitted score_thresholds keeps the
+        validate_recognizer_entry). A predefined entry has ``country_code``
+        only when it sets it. The entries of recognizers that pass unknown keys
+        to their constructors (see forwards_entry_keys) leave out None values,
+        as their former models did. An omitted score_thresholds keeps the
         recognizer's own thresholds, while an explicit value, including null,
-        replaces them. Recognizer-specific dump rules drop None values, so an
-        explicit null is put back.
+        replaces them.
         """
-        unset = set(type(recognizer).recognizer_parameters) - (
-            recognizer.model_fields_set
-        )
-        entry = recognizer.model_dump(exclude=unset)
+        model = type(recognizer)
+        exclude = set(model.recognizer_parameters) - recognizer.model_fields_set
+        if (
+            isinstance(recognizer, PredefinedRecognizerConfig)
+            and "country_code" not in recognizer.model_fields_set
+        ):
+            exclude.add("country_code")
+        if model.recognizer_class is not None and forwards_entry_keys(
+            model.recognizer_class
+        ):
+            entry = recognizer.model_dump(exclude=exclude, exclude_none=True)
+        else:
+            entry = recognizer.model_dump(exclude=exclude)
         if "score_thresholds" in recognizer.model_fields_set:
             entry.setdefault("score_thresholds", None)
         else:
