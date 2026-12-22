@@ -1,43 +1,12 @@
 from typing import List, Optional, Tuple
 
-from pydantic import BaseModel, field_validator
-
 from presidio_analyzer import EntityRecognizer, Pattern, PatternRecognizer
 from presidio_analyzer.predefined_recognizers.generic.payment_card import (
     luhn_checksum,
 )
-
-# The separators that the patterns allow between digit groups.
-_SEPARATORS = ("-", " ")
-
-
-class CreditCardRecognizerConfigRules(BaseModel):
-    """Rules for CreditCardRecognizer registry entries that types can't express."""
-
-    @field_validator("replacement_pairs", check_fields=False)
-    @classmethod
-    def validate_replacement_pairs(
-        cls, pairs: Optional[List[Tuple[str, str]]]
-    ) -> Optional[List[Tuple[str, str]]]:
-        """Require pairs that remove each separator and leave digits alone.
-
-        The checksum reads digits only. Pairs that search for no digits can't
-        change one, and a separator they remove on its own is removed from a
-        card number too, where it stands alone between two digits.
-        """
-        if pairs and (
-            any(not old or any(char.isdecimal() for char in old) for old, _ in pairs)
-            or any(
-                EntityRecognizer.sanitize_value(separator, pairs)
-                for separator in _SEPARATORS
-            )
-        ):
-            raise ValueError(
-                "'replacement_pairs' replaces the recognizer's own pairs, so it "
-                "has to remove '-' and ' ' as well, and replace no digits: the "
-                "card number's checksum reads digits only."
-            )
-        return pairs
+from presidio_analyzer.predefined_recognizers.replacement_pairs_rules import (
+    ReplacementPairsRules,
+)
 
 
 class CreditCardRecognizer(PatternRecognizer):
@@ -91,7 +60,8 @@ class CreditCardRecognizer(PatternRecognizer):
         "maestro",
         "instapayment",
     ]
-    CONFIG_MODEL = CreditCardRecognizerConfigRules
+    REPLACEMENT_PAIRS = (("-", ""), (" ", ""))
+    CONFIG_MODEL = ReplacementPairsRules
 
     def __init__(
         self,
@@ -103,7 +73,7 @@ class CreditCardRecognizer(PatternRecognizer):
         name: Optional[str] = None,
     ):
         self.replacement_pairs = (
-            replacement_pairs if replacement_pairs else [("-", ""), (" ", "")]
+            replacement_pairs if replacement_pairs else list(self.REPLACEMENT_PAIRS)
         )
         patterns = patterns if patterns else self.PATTERNS
         context = context if context else self.CONTEXT

@@ -1,6 +1,9 @@
 from typing import List, Optional, Tuple
 
 from presidio_analyzer import EntityRecognizer, Pattern, PatternRecognizer
+from presidio_analyzer.predefined_recognizers.replacement_pairs_rules import (
+    ReplacementPairsRules,
+)
 
 
 class ItVatCodeRecognizer(PatternRecognizer):
@@ -31,6 +34,8 @@ class ItVatCodeRecognizer(PatternRecognizer):
     ]
 
     CONTEXT = ["piva", "partita iva", "pi"]
+    REPLACEMENT_PAIRS = (("-", ""), (" ", ""), ("_", ""))
+    CONFIG_MODEL = ReplacementPairsRules
 
     def __init__(
         self,
@@ -43,9 +48,7 @@ class ItVatCodeRecognizer(PatternRecognizer):
         version: str = "0.0.1",
     ):
         self.replacement_pairs = (
-            replacement_pairs
-            if replacement_pairs
-            else [("-", ""), (" ", ""), ("_", "")]
+            replacement_pairs if replacement_pairs else list(self.REPLACEMENT_PAIRS)
         )
         patterns = patterns if patterns else self.PATTERNS
         context = context if context else self.CONTEXT

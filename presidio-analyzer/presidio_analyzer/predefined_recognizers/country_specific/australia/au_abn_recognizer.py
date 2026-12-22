@@ -1,6 +1,9 @@
 from typing import List, Optional, Tuple
 
 from presidio_analyzer import EntityRecognizer, Pattern, PatternRecognizer
+from presidio_analyzer.predefined_recognizers.replacement_pairs_rules import (
+    ReplacementPairsRules,
+)
 
 
 class AuAbnRecognizer(PatternRecognizer):
@@ -44,6 +47,8 @@ class AuAbnRecognizer(PatternRecognizer):
         "australian business number",
         "abn",
     ]
+    REPLACEMENT_PAIRS = (("-", ""), (" ", ""))
+    CONFIG_MODEL = ReplacementPairsRules
 
     def __init__(
         self,
@@ -55,7 +60,7 @@ class AuAbnRecognizer(PatternRecognizer):
         name: Optional[str] = None,
     ):
         self.replacement_pairs = (
-            replacement_pairs if replacement_pairs else [("-", ""), (" ", "")]
+            replacement_pairs if replacement_pairs else list(self.REPLACEMENT_PAIRS)
         )
         patterns = patterns if patterns else self.PATTERNS
         context = context if context else self.CONTEXT
