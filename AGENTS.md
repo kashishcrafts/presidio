@@ -94,10 +94,12 @@ touching the layer**. The short version:
   annotate it honestly (`Optional` only if `None` is a valid value) and don't
   add a `CONFIG_MODEL_MAP` entry (deprecated). Rules a type can't express go
   in a class-level `CONFIG_MODEL` with validators only.
-- Unknown entry keys warn by default and fail with `strict: true`; never turn
-  an error into a warning. Presence drives application: an omitted setting
-  keeps the constructor default, and an explicit `null` reaches the
-  constructor only where the parameter accepts `None`.
+- Unknown entry keys, and invalid values of settings that entries couldn't
+  set before, warn by default and fail with `strict: true`; never turn an
+  error into a warning. A rule that must always fail (a credential, a rule
+  across settings) goes in a `model_validator`. Presence drives application:
+  an omitted setting keeps the constructor default, and an explicit `null`
+  reaches the constructor only where the parameter accepts `None`.
 - Validate at parse time with actionable messages, and never break existing
   YAML — legacy singular fields, bare-string entries, and inferred `type` all
   stay supported.

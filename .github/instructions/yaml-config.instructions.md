@@ -32,13 +32,14 @@ constructor. When reviewing:
   for loading.
 - The annotation is the schema. Each setting is validated with its
   parameter's annotation in pydantic's lax mode, where YAML can express the
-  type: class-typed parts become `Any`, and a parameter annotated with a
-  `BaseTextChunker` class, or a union with one whose other alternatives can't
-  be a mapping (such as an optional chunker), takes the chunker's settings; a
-  container of chunkers, or a union with a mapping, takes its YAML value. Flag an annotation that lies, such as `Optional[...]`
-  on a parameter that fails on `None`, or a missing annotation on a parameter
-  whose values need checking. `trust_remote_code` takes only a YAML boolean,
-  whatever its annotation.
+  type: class-typed parts of a container or union become `Any`, and
+  `text_chunker` takes a chunker's settings, which the registry turns into a
+  chunker. A parameter that takes only objects YAML can't build (a client
+  class, or a name that only type checkers resolve) isn't a setting, so an
+  entry key for it is unknown. Flag an annotation that lies, such as
+  `Optional[...]` on a parameter that fails on `None`, or a missing annotation
+  on a parameter whose values need checking. `trust_remote_code` takes only a
+  YAML boolean, whatever its annotation.
 - An enabled entry must set the settings without a default of the nearest
   constructor, and its entity: a non-empty `supported_entities` also sets a
   required `supported_entity` when the constructor doesn't also take
@@ -50,18 +51,32 @@ constructor. When reviewing:
 - Rules a type can't express (one setting excluding another, a value range, a
   list of known codes) go in the class's `CONFIG_MODEL`: a pydantic model with
   validators only, using `check_fields=False` for a setting that a subclass may
-  not take. Flag a `CONFIG_MODEL` that declares fields.
-- A recognizer's `**kwargs` means passing keywords on to its parent. The
-  deprecated pass-through of unknown keys to the GLiNER, HuggingFace and
-  LangExtract constructors is marked with `CONFIG_PASS_THROUGH = True`; flag a
-  new one.
+  not take. Flag a `CONFIG_MODEL` that declares fields. A `field_validator`
+  error on a setting is ignored with a warning unless the registry is strict
+  (see below); a rule that must always fail, such as one for a credential
+  (`azure_ai_key`) or across settings, goes in a `model_validator`.
+- A recognizer's `**kwargs` means passing keywords on to its parent, except
+  for the classes of the deprecated `CONFIG_MODEL_MAP` (GLiNER, HuggingFace
+  and the two LangExtract recognizers, see `forwards_entry_keys`): their
+  entries pass unknown keys to the constructor and keep the former models'
+  validation, so keys those models didn't declare take any value. Flag an
+  addition to that list.
 
-## Unknown keys and `strict`
+## Unknown keys, invalid values and `strict`
 
 - A key that is neither a registry key nor a setting is ignored with a
   warning that names it, a likely typo and the accepted keys. A registry with
   `strict: true` rejects it at parse time, and the next major release will
   reject it by default.
+- An invalid value of an optional setting that entries couldn't set before
+  (any setting of a class outside `forwards_entry_keys`, and `country_code` on
+  a predefined entry) is likewise ignored with a warning, so the recognizer
+  keeps its default; `strict: true` rejects it. Registry keys, required
+  settings, `model_validator` rules and the settings of the
+  `forwards_entry_keys` classes always fail. Each warning is a
+  `DeprecationWarning` plus a log line, naming keys, never values.
+- A strict configuration that loads no recognizers raises instead of falling
+  back to the default recognizers.
 - Never turn an error that loading raises today into a warning. Reserved-key
   checks (`normalize_text`, and `patterns`/`deny_list` on a `type: predefined`
   entry) and the check for keys that aren't text (YAML's unquoted `on`/`off`)
@@ -75,15 +90,16 @@ constructor. When reviewing:
 - `extra="forbid"` for closed configs (`TextChunkerConfig`,
   `RecognizerRegistryConfig`, the derived entry models): typos fail fast at
   parse time with a clear message.
-- `extra="allow"` only on the derived models of `CONFIG_PASS_THROUGH` classes,
-  whose constructors still take flat options.
+- `extra="allow"` only on the derived models of the `forwards_entry_keys`
+  classes, whose constructors still take flat options.
 - Flag a new model that leaves pydantic's default (`extra="ignore"`) without
   justification — silent ignoring is almost never the intended behavior.
 
 ## Presence, not value
 
 - An omitted setting is not passed, so the constructor default applies: the
-  validated dump of an entry holds a setting only when the entry sets it.
+  validated dump of an entry holds a setting only when the entry sets it, and
+  otherwise keeps the shape it had before settings were derived.
   Registry keys keep their own rules; for example, `score_thresholds: null`
   clears the recognizer's thresholds.
 - An explicit `null` reaches the constructor only when the parameter accepts

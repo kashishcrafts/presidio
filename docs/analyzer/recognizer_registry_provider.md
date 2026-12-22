@@ -32,7 +32,7 @@ recognizers:
 The configuration file consists of two parts:
 
   - `global_regex_flags`: regex flags to be used in regex matching (see [regex flags](https://docs.python.org/3/library/re.html#flags)).
-  - `strict`: whether a key that a recognizer entry can't use stops the configuration from loading. Defaults to `false`, which ignores such a key with a warning (see [Recognizer settings](#recognizer-settings)).
+  - `strict`: whether problems that are otherwise ignored with a warning stop the configuration from loading: a key that a recognizer entry can't use, an invalid value of a recognizer setting, and a configuration that loads no recognizers. Defaults to `false` (see [Recognizer settings](#recognizer-settings)).
   - `supported_languages`: A list of supported languages that the registry will support.
   - `recognizers`: a list of recognizers to be loaded by the recognizer registry. This list consists of two different types of recognizers: 
     - Predefined: A set of already defined recognizer classes in presidio. This includes all recognizers defined in the codebase (along with user defined recognizers) that inherit from EntityRecognizer.
@@ -111,7 +111,7 @@ The recognizer list comprises of both the predefined and custom recognizers, for
   - `supported_entity`: the detected entity associated by the recognizer.
   - `deny_list`: A list of words to detect, in case the recognizer uses a predefined list of words.
   - `deny_list_score`: confidence score for a term identified using a deny-list. If omitted, defaults to `1.0` (previously this silently defaulted to `0.0` when loaded through `RecognizerRegistryProvider`, which caused deny-list matches to be filtered out by any positive `score_threshold`).
-  - `country_code`: the ISO 3166-1 alpha-2 country of the recognizer. On a predefined entry it has to match the recognizer's own country, or the registry fails to load.
+  - `country_code`: the ISO 3166-1 alpha-2 country of the recognizer. On a predefined entry it has to match the recognizer's own country. Otherwise it's ignored with a warning, unless the registry is strict; a `GLiNERRecognizer`, `HuggingFaceNerRecognizer` or LangExtract entry fails to load.
   - `score_thresholds`: optional score thresholds for this recognizer. Use `default` as the recognizer-wide threshold and entity names for overrides. Note that supplying `analyzer_engine.analyze(score_threshold=...)` bypasses recognizer-level thresholds for that request. The precedence is: Presidio Analyzer analyzer.analyze(score_threshold=...) > an entity specific threshold > a recognizer default threshold (`default`) > the Presidio Analyzer `default_score_threshold`.
   - `text_chunker`: configures how long texts are split for NER recognizers (`GLiNERRecognizer`, `HuggingFaceNerRecognizer`). Accepts a dict with `chunker_type` and params. Available types: `character` (default) and `tokenizer` (uses the model's tokenizer for accurate token-based splitting). Example:
 
@@ -215,14 +215,13 @@ and rejects options it doesn't know.
 ## Recognizer settings
 
 Besides the keys above, an entry can set any parameter of the recognizer's
-constructor, such as `replacement_pairs` on `CreditCardRecognizer`. A value is
-checked against the parameter's type when the configuration loads, so a wrong
-value fails then, with a message that names the setting. So does an enabled
-entry that leaves out a parameter the recognizer requires. A recognizer can add
-rules for its settings: for example, `PhoneRecognizer` takes `supported_regions`
-as ISO 3166-1 alpha-2 codes and a `leniency` from `0` (most lenient) to `3`
-(strictest). National numbers written without a country prefix are found only
-for the listed regions:
+constructor, such as `replacement_pairs` on `CreditCardRecognizer`, except one
+that takes an object YAML can't create, such as a client. Values are checked
+against the parameter's type when the configuration loads, and a recognizer can
+add rules for its settings: for example, `PhoneRecognizer` takes
+`supported_regions` as ISO 3166-1 alpha-2 codes and a `leniency` from `0` (most
+lenient) to `3` (strictest). National numbers written without a country prefix
+are found only for the listed regions:
 
 ```yaml
 - name: PhoneRecognizer
@@ -233,6 +232,17 @@ for the listed regions:
   supported_regions: [ES]
 ```
 
+An invalid value is ignored with a warning that names the setting, so the
+recognizer keeps its default. The next major release will reject it, as a
+registry with `strict: true` does now. Some invalid values always stop the
+configuration from loading: a value that breaks a rule across settings, such as
+`entity_mapping` together with `supported_entities` on `GLiNERRecognizer`; an
+invalid `azure_ai_key`, which would otherwise be replaced by the `AZURE_AI_KEY`
+environment variable; and invalid settings of `GLiNERRecognizer`,
+`HuggingFaceNerRecognizer` and the LangExtract recognizers, such as
+`threshold`. So does an enabled entry that leaves out a parameter the
+recognizer requires.
+
 An entry that sets `null` passes `None` to the recognizer when the parameter
 accepts it. For example, `date_time_digit_length_limit: null` on
 `SpacyRecognizer` turns off its filter of long digit-only dates. For a parameter
@@ -241,10 +251,11 @@ the key does.
 
 A setting replaces the recognizer's default rather than adding to it. For
 example, `replacement_pairs` lists every separator to remove before a checksum
-is computed. A `CreditCardRecognizer` entry given only `["-", ""]` fails to
-load, because it would keep the spaces in `4111 1111 1111 1111`, which the
-checksum can't read; other checksum recognizers raise an error when such text
-is analyzed.
+is computed, so on a checksum recognizer, such as `CreditCardRecognizer` or
+`NhsRecognizer`, it has to remove all of the recognizer's own separators, and
+it can't change letters or digits. Given only `["-", ""]`, it would keep the
+spaces in `4111 1111 1111 1111`, which the checksum can't read, so it's ignored
+with a warning.
 
 A key that is neither one of the keys above nor a setting of the recognizer is
 ignored, with a warning that names it and lists the accepted keys. The next
@@ -329,4 +340,4 @@ If the configuration leaves the registry empty, `AnalyzerEngine` loads its
 default recognizers for the analyzer's languages instead, and the
 configuration's `recognizers`, `supported_countries` and `enabled` settings
 don't apply to them. It warns when this happens. A future version will raise
-an error instead.
+an error instead, as it does now for a configuration with `strict: true`.
