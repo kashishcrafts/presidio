@@ -83,7 +83,9 @@ constructor. When reviewing:
   run on the raw entry, before the unknown-key step.
 - Messages name keys, never their values, and name an entry only by a `name`
   that is text: an entry can hold a secret, such as a token in `model_kwargs`.
-  Keep `hide_input_in_errors` on every model.
+  An unknown key is shown only up to a colon, equals sign or space, since a
+  YAML flow-mapping typo (`{key:value}`) joins the value to the key. Keep
+  `hide_input_in_errors` on every model.
 
 ## `extra` must be a deliberate choice
 
@@ -97,9 +99,10 @@ constructor. When reviewing:
 
 ## Presence, not value
 
-- An omitted setting is not passed, so the constructor default applies: the
-  validated dump of an entry holds a setting only when the entry sets it, and
-  otherwise keeps the shape it had before settings were derived.
+- An omitted setting is not passed, so the constructor default applies: an
+  entry's dump, `model_dump()` included, holds a setting only when the entry
+  sets it, and the validated dump otherwise keeps the shape it had before
+  settings were derived.
   Registry keys keep their own rules; for example, `score_thresholds: null`
   clears the recognizer's thresholds.
 - An explicit `null` reaches the constructor only when the parameter accepts

@@ -237,8 +237,9 @@ recognizer keeps its default. The next major release will reject it, as a
 registry with `strict: true` does now. Some invalid values always stop the
 configuration from loading: a value that breaks a rule across settings, such as
 `entity_mapping` together with `supported_entities` on `GLiNERRecognizer`; an
-invalid `azure_ai_key`, which would otherwise be replaced by the `AZURE_AI_KEY`
-environment variable; and invalid settings of `GLiNERRecognizer`,
+invalid `azure_ai_key` or `azure_ai_endpoint`, which the `AZURE_AI_KEY` or
+`AZURE_AI_ENDPOINT` environment variable would otherwise replace; and invalid
+settings of `GLiNERRecognizer`,
 `HuggingFaceNerRecognizer` and the LangExtract recognizers, such as
 `threshold`. So does an enabled entry that leaves out a parameter the
 recognizer requires.
