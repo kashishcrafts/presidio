@@ -116,6 +116,7 @@ class RecognizerRegistryProvider:
             global_regex_flags=global_regex_flags,
         )
         registry.loaded_from_configuration = True
+        registry.strict_configuration = self.configuration.get("strict", False)
         registry.validate_nlp_engine_compatibility(self.nlp_engine)
 
         return registry

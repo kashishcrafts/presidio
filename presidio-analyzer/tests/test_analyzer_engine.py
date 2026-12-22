@@ -861,6 +861,28 @@ def test_configured_registry_without_recognizers_warns_and_loads_the_defaults(
 
 
 @pytest.mark.parametrize(
+    "registry_configuration", EMPTY_REGISTRY_CONFIGURATIONS, ids=EMPTY_REGISTRY_IDS
+)
+def test_strict_registry_without_recognizers_raises(
+    no_op_nlp_engine, registry_configuration
+):
+    registry = RecognizerRegistryProvider(
+        registry_configuration={**registry_configuration, "strict": True},
+        nlp_engine=no_op_nlp_engine,
+    ).create_recognizer_registry()
+
+    with pytest.raises(ValueError) as error:
+        AnalyzerEngine(registry=registry, nlp_engine=no_op_nlp_engine)
+
+    assert str(error.value) == (
+        "The recognizer registry configuration loaded no recognizers. Check its "
+        "'recognizers', 'supported_languages', 'supported_countries' and "
+        "'enabled' settings: a strict configuration doesn't fall back to the "
+        "default recognizers."
+    )
+
+
+@pytest.mark.parametrize(
     "make_registry", [lambda: None, RecognizerRegistry], ids=["none", "empty"]
 )
 def test_default_registry_loads_the_defaults_without_warning(

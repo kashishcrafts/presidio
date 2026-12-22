@@ -121,6 +121,13 @@ class AnalyzerEngine:
         # added to support the previous interface
         if not registry.recognizers:
             # getattr: a registry object may not inherit RecognizerRegistry.
+            if getattr(registry, "strict_configuration", False):
+                raise ValueError(
+                    "The recognizer registry configuration loaded no recognizers. "
+                    "Check its 'recognizers', 'supported_languages', "
+                    "'supported_countries' and 'enabled' settings: a strict "
+                    "configuration doesn't fall back to the default recognizers."
+                )
             if getattr(registry, "loaded_from_configuration", False):
                 message = (
                     "The recognizer registry configuration loaded no recognizers, "

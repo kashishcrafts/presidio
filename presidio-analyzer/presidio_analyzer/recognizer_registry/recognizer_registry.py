@@ -35,7 +35,8 @@ class RecognizerRegistry:
     A registry built from a configuration (for example by
     ``RecognizerRegistryProvider``) has ``loaded_from_configuration`` set to
     True. If it has no recognizers, ``AnalyzerEngine`` warns before loading the
-    predefined recognizers into it.
+    predefined recognizers into it, or raises an error if the configuration is
+    strict (``strict_configuration``).
 
     :param recognizers: An optional list of recognizers,
     that will be available instead of the predefined recognizers
@@ -47,6 +48,7 @@ class RecognizerRegistry:
 
     #: Set on the class so subclasses that override __init__ still have it.
     loaded_from_configuration: bool = False
+    strict_configuration: bool = False
 
     def __init__(
         self,
