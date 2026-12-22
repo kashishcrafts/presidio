@@ -791,9 +791,9 @@ EMPTY_REGISTRY_CONFIGURATIONS = [
 EMPTY_REGISTRY_IDS = ["empty_languages", "all_disabled", "country_filtered"]
 EMPTY_REGISTRY_WARNING = (
     "The recognizer registry configuration loaded no recognizers, so the default "
-    "recognizers are loaded instead and the configuration's 'supported_languages', "
-    "'supported_countries' and 'enabled' settings don't apply. A future version "
-    "will raise an error instead."
+    "recognizers for the analyzer's languages are loaded instead, and the "
+    "configuration's 'recognizers', 'supported_countries' and 'enabled' settings "
+    "don't apply to them. A future version will raise an error instead."
 )
 
 

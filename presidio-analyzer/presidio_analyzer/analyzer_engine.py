@@ -124,10 +124,10 @@ class AnalyzerEngine:
             if getattr(registry, "loaded_from_configuration", False):
                 message = (
                     "The recognizer registry configuration loaded no recognizers, "
-                    "so the default recognizers are loaded instead and the "
-                    "configuration's 'supported_languages', 'supported_countries' "
-                    "and 'enabled' settings don't apply. A future version will "
-                    "raise an error instead."
+                    "so the default recognizers for the analyzer's languages are "
+                    "loaded instead, and the configuration's 'recognizers', "
+                    "'supported_countries' and 'enabled' settings don't apply to "
+                    "them. A future version will raise an error instead."
                 )
                 warnings.warn(message, DeprecationWarning, stacklevel=2)
                 logger.warning(message)

@@ -204,6 +204,7 @@ options continue to use their existing default behavior.
 ## A configuration that loads no recognizers
 
 If the configuration leaves the registry empty, `AnalyzerEngine` loads its
-default recognizers, so the configuration's `supported_languages`,
-`supported_countries` and `enabled` settings don't apply. It warns when this
-happens. A future version will raise an error instead.
+default recognizers for the analyzer's languages instead, and the
+configuration's `recognizers`, `supported_countries` and `enabled` settings
+don't apply to them. It warns when this happens. A future version will raise
+an error instead.
