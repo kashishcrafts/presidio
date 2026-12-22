@@ -86,22 +86,19 @@ class RecognizerRegistryProvider:
         supported_countries = self.configuration.get("supported_countries")
         global_regex_flags = self.configuration.get("global_regex_flags")
         recognizers_conf = self.configuration.get("recognizers")
-        # A bare NLP recognizer name (``- SpacyRecognizer``) stands for the NLP
-        # engine's own recognizer, which detects the entities the engine maps.
-        # With an NLP engine, it is added below; without one, AnalyzerEngine
-        # adds it from its NLP engine (see nlp_recognizer_from_engine).
-        bare_nlp_names = [
-            recognizer_conf
-            for recognizer_conf in recognizers_conf
-            if isinstance(recognizer_conf, str)
-            and self.__names_nlp_recognizer(recognizer_conf)
-        ]
-        recognizers = RecognizerListLoader.get(
-            [
+        # With an NLP engine, a bare NLP recognizer name (``- SpacyRecognizer``)
+        # isn't built: the engine's own recognizer is added below, as on main.
+        if self.nlp_engine is not None:
+            recognizers_conf = [
                 recognizer_conf
                 for recognizer_conf in recognizers_conf
-                if recognizer_conf not in bare_nlp_names
-            ],
+                if not (
+                    isinstance(recognizer_conf, str)
+                    and self.__names_nlp_recognizer(recognizer_conf)
+                )
+            ]
+        recognizers = RecognizerListLoader.get(
+            recognizers_conf,
             supported_languages,
             global_regex_flags,
             supported_countries=supported_countries,
@@ -119,21 +116,16 @@ class RecognizerRegistryProvider:
             global_regex_flags=global_regex_flags,
         )
         registry.loaded_from_configuration = True
-        if self.nlp_engine is None and bare_nlp_names:
-            registry.nlp_recognizer_from_engine = {
-                language: self.__disabled_recognizer_names(recognizers_conf, language)
-                for language in supported_languages
-            }
         registry.validate_nlp_engine_compatibility(self.nlp_engine)
 
         return registry
 
     @staticmethod
-    def __names_nlp_recognizer(recognizer_conf: Any) -> bool:
-        """Return True if the entry names an NLP engine recognizer class."""
+    def __names_nlp_recognizer(recognizer_name: str) -> bool:
+        """Return True if the name is that of an NLP engine recognizer class."""
         try:
             recognizer_cls = RecognizerListLoader.get_existing_recognizer_cls(
-                RecognizerListLoader.get_recognizer_name(recognizer_conf)
+                recognizer_name
             )
         except PredefinedRecognizerNotFoundError:
             return False
@@ -166,8 +158,7 @@ class RecognizerRegistryProvider:
         """
         nlp_engine = self.nlp_engine
 
-        # A registry that supports no languages gets no NLP recognizer either.
-        if not nlp_engine or not supported_languages:
+        if not nlp_engine:
             return
 
         if isinstance(nlp_engine, NoOpNlpEngine):
@@ -252,36 +243,6 @@ class RecognizerRegistryProvider:
             )
 
     @staticmethod
-    def __applies_to_language(recognizer_conf: Dict[str, Any], language: str) -> bool:
-        """Return True if a recognizer entry applies to the language.
-
-        An entry applies to the languages it lists, in ``supported_languages``
-        or the legacy ``supported_language``, or to every language when it
-        lists none.
-        """
-        languages = recognizer_conf.get("supported_languages")
-        if languages:
-            return language in [
-                entry if isinstance(entry, str) else entry["language"]
-                for entry in languages
-            ]
-        if recognizer_conf.get("supported_language"):
-            return recognizer_conf["supported_language"] == language
-        return True
-
-    @staticmethod
-    def __disabled_recognizer_names(
-        recognizers_conf: List[Union[Dict[str, Any], str]], language: str
-    ) -> List[str]:
-        """Return the class names of the entries disabled for the language."""
-        return [
-            RecognizerListLoader.get_recognizer_name(rec_conf)
-            for rec_conf in recognizers_conf
-            if not RecognizerListLoader.is_recognizer_enabled(rec_conf)
-            and RecognizerRegistryProvider.__applies_to_language(rec_conf, language)
-        ]
-
-    @staticmethod
     def __remove_disabled_nlp_recognizers(
         recognizers: List[EntityRecognizer],
         recognizers_conf: Dict[str, Any],
@@ -296,11 +257,17 @@ class RecognizerRegistryProvider:
         (as some are not removed in the previous step).
         """
 
-        disabled_rec_names = RecognizerRegistryProvider.__disabled_recognizer_names(
-            recognizers_conf, language
-        )
+        disabled = [
+            rec_conf
+            for rec_conf in recognizers_conf
+            if not RecognizerListLoader.is_recognizer_enabled(rec_conf)
+        ]
 
-        if not disabled_rec_names:
+        disabled_rec_names = [
+            RecognizerListLoader.get_recognizer_name(rec) for rec in disabled
+        ]
+
+        if not disabled:
             return
 
         disabled_rec_classes = [

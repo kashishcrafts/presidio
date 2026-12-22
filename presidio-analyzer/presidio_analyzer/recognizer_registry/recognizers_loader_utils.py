@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import inspect
 import logging
-from collections.abc import ItemsView, Mapping
+from collections.abc import ItemsView
 from pathlib import Path
 from typing import (
     Any,
@@ -87,24 +87,20 @@ class RecognizerListLoader:
         string it matches neither list and the recognizer is never built.
 
         :param recognizers_conf: The recognizers' configuration
-        :raises TypeError: If an entry is neither a mapping nor a recognizer name.
         """
 
-        normalized = []
-        for recognizer_conf in recognizers_conf:
-            if isinstance(recognizer_conf, str):
-                recognizer_conf = {"name": recognizer_conf, "type": "predefined"}
-            elif not isinstance(recognizer_conf, Mapping):
-                raise TypeError(
-                    "Each recognizer entry must be a mapping or a recognizer "
-                    f"class name, got {type(recognizer_conf).__name__}."
-                )
-            normalized.append(recognizer_conf)
+        normalized = [
+            {"name": recognizer_conf, "type": "predefined"}
+            if isinstance(recognizer_conf, str)
+            else recognizer_conf
+            for recognizer_conf in recognizers_conf
+        ]
 
         predefined = [
             recognizer_conf
             for recognizer_conf in normalized
-            if "type" in recognizer_conf and recognizer_conf["type"] == "predefined"
+            if isinstance(recognizer_conf, dict)
+            and ("type" in recognizer_conf and recognizer_conf["type"] == "predefined")
         ]
         custom = [
             recognizer_conf
@@ -333,15 +329,13 @@ class RecognizerListLoader:
         """
         Prepare kwargs for recognizer instantiation.
 
-        Converts supported_entities -> supported_entity for a constructor that
-        declares the singular key but not the plural one, as before. Drops
-        supported_entity, and ``context``, when no constructor in the
-        **kwargs-forwarding chain takes it (see ``_reachable_init_param_names``),
-        and supported_entities when the constructor neither declares it nor
-        takes **kwargs. A **kwargs constructor gets the remaining entity key as
-        configured (see ``_instantiate_recognizer``). A key unreachable
-        anywhere in the chain logs a warning naming the class instead of
-        failing silently.
+        Converts supported_entities -> supported_entity (or drops either)
+        based on which is reachable through the constructor's **kwargs-
+        forwarding chain (see ``_reachable_init_param_names``), and drops
+        ``context`` the same way. When both entity keys are reachable, a
+        constructor that declares only supported_entity gets the first entity,
+        as before. A key unreachable anywhere in the chain logs a warning naming
+        the class instead of failing silently.
         """
         kwargs = {**recognizer_conf, **language_conf}
 
@@ -408,13 +402,23 @@ class RecognizerListLoader:
                     recognizer_cls.__name__,
                 )
 
-        # 1. Normalize the plural key for a constructor that declares the
-        # singular one but not the plural: it gets the first entity, as before.
-        # Any other constructor gets the key as configured, even an empty list,
-        # because it may read the key itself or pass it on;
-        # _instantiate_recognizer handles a key that is rejected.
-        accepts_supported_entity = RecognizerListLoader.SUPPORTED_ENTITY in params
-        if accepts_supported_entity and not accepts_supported_entities:
+        # 1. Normalize: convert plural -> singular when only singular is reachable.
+        if entity_singular_reachable and not entity_plural_reachable:
+            if RecognizerListLoader.SUPPORTED_ENTITIES in kwargs:
+                supported_entities = kwargs.pop(RecognizerListLoader.SUPPORTED_ENTITIES)
+
+                # Use the first entity if available
+                if isinstance(supported_entities, list) and supported_entities:
+                    kwargs.setdefault(
+                        RecognizerListLoader.SUPPORTED_ENTITY, supported_entities[0]
+                    )
+        # Both keys are reachable, so the chain can't tell which one the class
+        # takes: as on main, a constructor that declares only the singular key
+        # gets the first entity.
+        elif (
+            RecognizerListLoader.SUPPORTED_ENTITY in params
+            and not accepts_supported_entities
+        ):
             supported_entities = kwargs.get(RecognizerListLoader.SUPPORTED_ENTITIES)
             if isinstance(supported_entities, list) and supported_entities:
                 kwargs.pop(RecognizerListLoader.SUPPORTED_ENTITIES)
@@ -437,9 +441,7 @@ class RecognizerListLoader:
         # 3. Filter: Remove keys that are NOT in the signature
 
         # For supported_entities (plural):
-        # If not explicitly accepted, remove unless **kwargs is present (compat):
-        # the class may use the key itself. If its constructor rejects the key
-        # instead, _instantiate_recognizer handles it.
+        # If not explicitly accepted, remove unless **kwargs is present (compat).
         if not accepts_supported_entities and not has_var_kw:
             kwargs.pop(RecognizerListLoader.SUPPORTED_ENTITIES, None)
 
@@ -449,121 +451,6 @@ class RecognizerListLoader:
             kwargs.pop(RecognizerListLoader.SUPPORTED_ENTITY, None)
 
         return kwargs
-
-    @staticmethod
-    def _instantiate_recognizer(
-        recognizer_cls: Type[EntityRecognizer], kwargs: Dict[str, Any]
-    ) -> EntityRecognizer:
-        """Construct a predefined recognizer from its prepared kwargs.
-
-        An entity key that the class's own constructor does not declare reaches
-        it through ``**kwargs``, as configured: the class may read the key
-        itself or pass it on to a parent. If Python rejects that key, because a
-        parent doesn't take it or the class also passes its own entity, the
-        class is built again: first with ``supported_entities`` turned into the
-        ``supported_entity`` a parent takes, then without the key, keeping its
-        own entities. A warning names the class. Other errors are raised.
-
-        :param recognizer_cls: The recognizer class to construct.
-        :param kwargs: The prepared constructor kwargs.
-        """
-        try:
-            return recognizer_cls(**kwargs)
-        except TypeError as error:
-            rejected = RecognizerListLoader._rejected_entity_key(
-                error, recognizer_cls, kwargs
-            )
-            if rejected is None:
-                raise
-
-        without_key = {k: v for k, v in kwargs.items() if k != rejected}
-        entities = kwargs[rejected]
-        if (
-            rejected == RecognizerListLoader.SUPPORTED_ENTITIES
-            and RecognizerListLoader.SUPPORTED_ENTITY not in kwargs
-            and isinstance(entities, list)
-            and entities
-            and RecognizerListLoader.SUPPORTED_ENTITY
-            in RecognizerListLoader._reachable_init_param_names(recognizer_cls)
-        ):
-            converted = {
-                **without_key,
-                RecognizerListLoader.SUPPORTED_ENTITY: entities[0],
-            }
-            try:
-                return recognizer_cls(**converted)
-            except TypeError as error:
-                if (
-                    RecognizerListLoader._rejected_entity_key(
-                        error, recognizer_cls, converted
-                    )
-                    is None
-                ):
-                    raise
-
-        recognizer = recognizer_cls(**without_key)
-        reachable = RecognizerListLoader._reachable_init_param_names(recognizer_cls)
-        # With neither entity key reachable, _prepare_recognizer_kwargs has
-        # already warned that the class ignores it.
-        if (
-            RecognizerListLoader.SUPPORTED_ENTITY in reachable
-            or RecognizerListLoader.SUPPORTED_ENTITIES in reachable
-        ):
-            logger.warning(
-                "%s does not take %s from its configuration; it keeps its own "
-                "supported entities.",
-                recognizer_cls.__name__,
-                rejected,
-            )
-        return recognizer
-
-    @staticmethod
-    def _rejected_entity_key(
-        error: TypeError,
-        recognizer_cls: Type[EntityRecognizer],
-        kwargs: Dict[str, Any],
-    ) -> Optional[str]:
-        """Return the forwarded entity key that a constructor refused, if any.
-
-        Python reports a keyword argument that a call cannot bind, because the
-        function doesn't take it or gets it twice, as "<function>() got an
-        unexpected keyword argument '<name>'" or "got multiple values for
-        [keyword] argument '<name>'". Only such an error from an ``__init__`` in
-        the class's MRO counts, for a key that the class's own constructor
-        doesn't declare: that key came from the configuration through
-        ``**kwargs``. Errors that the class raises itself, or that come from
-        other functions it calls, are not matched.
-
-        :param error: The error raised while constructing the recognizer.
-        :param recognizer_cls: The recognizer class being constructed.
-        :param kwargs: The kwargs it was constructed with.
-        """
-        message = str(error)
-        constructors = tuple(
-            name
-            for klass in recognizer_cls.__mro__
-            if "__init__" in vars(klass)
-            for name in (
-                f"{klass.__qualname__}.__init__() got ",
-                f"{klass.__module__}.{klass.__qualname__}.__init__() got ",
-            )
-        )
-        if not message.startswith(constructors):
-            return None
-        declared = inspect.signature(recognizer_cls.__init__).parameters
-        for key in (
-            RecognizerListLoader.SUPPORTED_ENTITY,
-            RecognizerListLoader.SUPPORTED_ENTITIES,
-        ):
-            if key in kwargs and key not in declared:
-                for binding_error in (
-                    f"got an unexpected keyword argument '{key}'",
-                    f"got multiple values for keyword argument '{key}'",
-                    f"got multiple values for argument '{key}'",
-                ):
-                    if binding_error in message:
-                        return key
-        return None
 
     @staticmethod
     def get(
@@ -590,7 +477,6 @@ class RecognizerListLoader:
             attribute) are kept only when their code is in this set.
             Locale-agnostic recognizers (``COUNTRY_CODE`` unset / ``None``)
             are always kept. Pass ``None`` (the default) to skip the filter.
-        :raises TypeError: If an entry is neither a mapping nor a recognizer name.
         """
         recognizer_instances = []
         predefined, custom = RecognizerListLoader._split_recognizers(recognizers)
@@ -614,9 +500,6 @@ class RecognizerListLoader:
         }
         custom_to_exclude = {"enabled", "type", "class_name", "score_thresholds"}
         for recognizer_conf in predefined:
-            # A disabled entry builds nothing, so its languages aren't read.
-            if not RecognizerListLoader.is_recognizer_enabled(recognizer_conf):
-                continue
             # Only override when the key is present. An absent key means the
             # configuration says nothing about thresholds, so the value the
             # recognizer class set for itself must stand. Assigning the
@@ -628,33 +511,32 @@ class RecognizerListLoader:
             for language_conf in RecognizerListLoader._get_recognizer_languages(
                 recognizer_conf=recognizer_conf, supported_languages=supported_languages
             ):
-                recognizer_name = RecognizerListLoader.get_recognizer_name(
-                    recognizer_conf=recognizer_conf
-                )
-                recognizer_cls = RecognizerListLoader.get_existing_recognizer_cls(
-                    recognizer_name=recognizer_name
-                )
+                if RecognizerListLoader.is_recognizer_enabled(recognizer_conf):
+                    recognizer_name = RecognizerListLoader.get_recognizer_name(
+                        recognizer_conf=recognizer_conf
+                    )
+                    recognizer_cls = RecognizerListLoader.get_existing_recognizer_cls(
+                        recognizer_name=recognizer_name
+                    )
 
-                RecognizerListLoader._validate_yaml_country_code(
-                    recognizer_conf=recognizer_conf,
-                    recognizer_cls=recognizer_cls,
-                    recognizer_name=recognizer_name,
-                )
+                    RecognizerListLoader._validate_yaml_country_code(
+                        recognizer_conf=recognizer_conf,
+                        recognizer_cls=recognizer_cls,
+                        recognizer_name=recognizer_name,
+                    )
 
-                new_conf = RecognizerListLoader._filter_recognizer_fields(
-                    recognizer_conf, to_exclude=predefined_to_exclude
-                )
+                    new_conf = RecognizerListLoader._filter_recognizer_fields(
+                        recognizer_conf, to_exclude=predefined_to_exclude
+                    )
 
-                kwargs = RecognizerListLoader._prepare_recognizer_kwargs(
-                    new_conf, language_conf, recognizer_cls
-                )
+                    kwargs = RecognizerListLoader._prepare_recognizer_kwargs(
+                        new_conf, language_conf, recognizer_cls
+                    )
 
-                recognizer = RecognizerListLoader._instantiate_recognizer(
-                    recognizer_cls, kwargs
-                )
-                if has_score_thresholds:
-                    recognizer.score_thresholds = score_thresholds
-                recognizer_instances.append(recognizer)
+                    recognizer = recognizer_cls(**kwargs)
+                    if has_score_thresholds:
+                        recognizer.score_thresholds = score_thresholds
+                    recognizer_instances.append(recognizer)
 
         for recognizer_conf in custom:
             if RecognizerListLoader.is_recognizer_enabled(recognizer_conf):
@@ -781,7 +663,7 @@ class RecognizerListLoader:
         :param recognizer_name: The name used in the YAML, included in
             error messages for actionability.
         """
-        if not isinstance(recognizer_conf, Mapping):
+        if not isinstance(recognizer_conf, dict):
             return
         yaml_country = recognizer_conf.get("country_code")
         if yaml_country is None:

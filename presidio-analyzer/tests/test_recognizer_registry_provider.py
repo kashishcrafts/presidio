@@ -12,7 +12,7 @@ from presidio_analyzer import AnalyzerEngine
 from presidio_analyzer.input_validation.yaml_recognizer_models import (
     PredefinedRecognizerConfig,
 )
-from presidio_analyzer.nlp_engine import NoOpNlpEngine, SpacyNlpEngine
+from presidio_analyzer.nlp_engine import NoOpNlpEngine
 from presidio_analyzer.predefined_recognizers import SpacyRecognizer
 from presidio_analyzer.recognizer_registry import RecognizerRegistryProvider
 from presidio_analyzer.recognizer_registry.recognizers_loader_utils import RecognizerConfigurationLoader
@@ -701,31 +701,24 @@ def no_op_engine():
             "no_op_engine",
             [("CreditCardRecognizer", ["CREDIT_CARD"])],
         ),
-        (
-            ["CreditCardRecognizer", "SpacyRecognizer"],
-            None,
-            [("CreditCardRecognizer", ["CREDIT_CARD"])],
-        ),
     ],
     ids=[
         "bare_spacy",
         "bare_stanza_with_spacy_engine",
         "bare_and_mapping_spacy",
         "no_op_engine",
-        "no_engine",
     ],
 )
 def test_bare_nlp_recognizer_name_stands_for_the_nlp_engine_recognizer(
     request, recognizers, engine, expected_recognizers
 ):
-    """A bare NLP recognizer name never builds that class.
+    """With an NLP engine, a bare NLP recognizer name isn't built, as on main.
 
-    With an NLP engine, the provider adds the engine's own recognizer instead,
-    with the entities the engine maps (PERSON -> PATIENT_NAME), or none for the
-    no-op engine, so the name is never a duplicate or a mismatch. Without an
-    NLP engine, AnalyzerEngine adds it later (see test_analyzer_engine.py).
+    The provider adds the engine's own recognizer instead, with the entities the
+    engine maps (PERSON -> PATIENT_NAME), or none for the no-op engine, so the
+    name is never a duplicate or a mismatch.
     """
-    nlp_engine = request.getfixturevalue(engine) if engine else None
+    nlp_engine = request.getfixturevalue(engine)
     registry = RecognizerRegistryProvider(
         registry_configuration={
             "supported_languages": ["en"],
@@ -739,105 +732,6 @@ def test_bare_nlp_recognizer_name_stands_for_the_nlp_engine_recognizer(
         (type(recognizer).__name__, sorted(recognizer.supported_entities))
         for recognizer in registry.recognizers
     ] == expected_recognizers
-
-
-@pytest.fixture(scope="module")
-def en_es_spacy_engine():
-    nlp_engine = SpacyNlpEngine(
-        models=[
-            {"lang_code": "en", "model_name": "en_core_web_sm"},
-            {"lang_code": "es", "model_name": "en_core_web_sm"},
-        ]
-    )
-    nlp_engine.load()
-    return nlp_engine
-
-
-@pytest.mark.parametrize(
-    "supported_languages,recognizers,expected_recognizers",
-    [
-        (
-            ["en", "es"],
-            [
-                {
-                    "name": "SpacyRecognizer",
-                    "type": "predefined",
-                    "supported_languages": ["en"],
-                    "enabled": False,
-                },
-                {
-                    "name": "SpacyRecognizer",
-                    "type": "predefined",
-                    "supported_languages": ["es"],
-                },
-            ],
-            [("SpacyRecognizer", "es")],
-        ),
-        (
-            ["en", "es"],
-            [
-                {
-                    "name": "SpacyRecognizer",
-                    "type": "predefined",
-                    "supported_language": "en",
-                    "enabled": False,
-                },
-                {
-                    "name": "SpacyRecognizer",
-                    "type": "predefined",
-                    "supported_languages": ["es"],
-                },
-            ],
-            [("SpacyRecognizer", "es")],
-        ),
-        (
-            ["en"],
-            [
-                {"name": "CreditCardRecognizer", "type": "predefined"},
-                {"name": "SpacyRecognizer", "type": "predefined", "enabled": False},
-            ],
-            [("CreditCardRecognizer", "en")],
-        ),
-        (
-            ["en", "es"],
-            [
-                {"name": "CreditCardRecognizer", "type": "predefined"},
-                {
-                    "name": "SpacyRecognizer",
-                    "type": "predefined",
-                    "supported_languages": [],
-                    "enabled": False,
-                },
-            ],
-            [("CreditCardRecognizer", "en"), ("CreditCardRecognizer", "es")],
-        ),
-    ],
-    ids=[
-        "listed_languages",
-        "legacy_single_language",
-        "no_languages_means_every_engine_language",
-        "empty_language_list",
-    ],
-)
-def test_disabled_entry_removes_nlp_recognizers_for_the_languages_it_covers(
-    en_es_spacy_engine, supported_languages, recognizers, expected_recognizers
-):
-    registry = RecognizerRegistryProvider(
-        registry_configuration={
-            "supported_languages": supported_languages,
-            "global_regex_flags": 26,
-            "recognizers": recognizers,
-        },
-        nlp_engine=en_es_spacy_engine,
-    ).create_recognizer_registry()
-
-    assert (
-        sorted(
-            (type(recognizer).__name__, recognizer.supported_language)
-            for recognizer in registry.recognizers
-        )
-        == expected_recognizers
-    )
 
 
 def test_provider_builds_the_thresholds_it_validated():

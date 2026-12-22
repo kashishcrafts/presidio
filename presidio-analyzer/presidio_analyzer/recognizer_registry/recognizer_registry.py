@@ -34,30 +34,19 @@ class RecognizerRegistry:
 
     A registry built from a configuration (for example by
     ``RecognizerRegistryProvider``) has ``loaded_from_configuration`` set to
-    True. ``AnalyzerEngine`` then treats an empty registry as a configuration
-    error instead of loading the predefined recognizers into it.
-
-    If that configuration lists an NLP recognizer only by name
-    (``- SpacyRecognizer``) and was loaded without an NLP engine,
-    ``nlp_recognizer_from_engine`` maps each of its languages to the class names
-    the configuration disables for that language. ``AnalyzerEngine`` then adds
-    its NLP engine's recognizer for each of these languages that the engine
-    supports and that has no NLP recognizer, unless the recognizer's class is
-    disabled there. It adds them to its own copy of the registry, so this
-    registry is not changed.
+    True. If it has no recognizers, ``AnalyzerEngine`` warns before loading the
+    predefined recognizers into it.
 
     :param recognizers: An optional list of recognizers,
     that will be available instead of the predefined recognizers
     :param global_regex_flags: regex flags to be used in regex matching,
     including deny-lists
     :param supported_languages: List of languages supported by this registry.
-    Defaults to ``["en"]``; an empty list is kept as is.
 
     """
 
-    #: Set on the class so subclasses that override __init__ still have them.
+    #: Set on the class so subclasses that override __init__ still have it.
     loaded_from_configuration: bool = False
-    nlp_recognizer_from_engine: Optional[Dict[str, List[str]]] = None
 
     def __init__(
         self,
@@ -71,7 +60,7 @@ class RecognizerRegistry:
             self.recognizers = []
         self.global_regex_flags = global_regex_flags
         self.supported_languages = (
-            supported_languages if supported_languages is not None else ["en"]
+            supported_languages if supported_languages else ["en"]
         )
 
     def validate_nlp_engine_compatibility(

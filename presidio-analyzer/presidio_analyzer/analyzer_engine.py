@@ -1,4 +1,3 @@
-import copy
 import json
 import logging
 import os
@@ -26,7 +25,6 @@ from presidio_analyzer.nlp_engine import (
     NlpEngineProvider,
     NoOpNlpEngine,
 )
-from presidio_analyzer.predefined_recognizers import SpacyRecognizer
 from presidio_analyzer.recognizer_registry import (
     RecognizerRegistry,
     RecognizerRegistryProvider,
@@ -49,14 +47,9 @@ class AnalyzerEngine:
     Orchestrating the detection of PII entities and all related logic.
 
     :param registry: instance of type RecognizerRegistry. An empty registry is
-    filled with the predefined recognizers, unless it was loaded from a
-    configuration (for example by RecognizerRegistryProvider): then a ValueError
-    is raised, since the configuration loaded no recognizers. If that
-    configuration lists an NLP recognizer only by name and was loaded without an
-    NLP engine, the recognizer of nlp_engine is added for each language that has
-    no NLP recognizer, to a copy of the registry: the registry passed in is not
-    changed, and later changes to it don't reach this analyzer (change
-    AnalyzerEngine.registry instead).
+    filled with the predefined recognizers. If it was loaded from a configuration
+    (for example by RecognizerRegistryProvider), a DeprecationWarning says so,
+    since the configuration's exclusions then don't apply.
     :param nlp_engine: instance of type NlpEngine
     (for example SpacyNlpEngine)
     :param app_tracer: instance of type AppTracer, used to trace the logic
@@ -107,18 +100,6 @@ class AnalyzerEngine:
         if not self.nlp_engine.is_loaded():
             self.nlp_engine.load()
 
-        # getattr: a registry object may not inherit RecognizerRegistry.
-        if getattr(registry, "loaded_from_configuration", False):
-            registry = self.__add_nlp_recognizer_from_engine(registry)
-            if not registry.recognizers:
-                raise ValueError(
-                    "The recognizer registry configuration loaded no recognizers. "
-                    "Check that its 'supported_languages' lists the languages to "
-                    "analyze, that 'supported_countries', if set, includes the "
-                    "countries of the recognizers you need, and that at least one "
-                    "recognizer is enabled."
-                )
-
         if not registry:
             logger.info("registry not provided, creating default.")
             provider = RecognizerRegistryProvider(
@@ -139,6 +120,17 @@ class AnalyzerEngine:
 
         # added to support the previous interface
         if not registry.recognizers:
+            # getattr: a registry object may not inherit RecognizerRegistry.
+            if getattr(registry, "loaded_from_configuration", False):
+                message = (
+                    "The recognizer registry configuration loaded no recognizers, "
+                    "so the default recognizers are loaded instead and the "
+                    "configuration's 'supported_languages', 'supported_countries' "
+                    "and 'enabled' settings don't apply. A future version will "
+                    "raise an error instead."
+                )
+                warnings.warn(message, DeprecationWarning, stacklevel=2)
+                logger.warning(message)
             registry.load_predefined_recognizers(
                 nlp_engine=self.nlp_engine, languages=self.supported_languages
             )
@@ -171,52 +163,6 @@ class AnalyzerEngine:
             )
 
         self.context_aware_enhancer = context_aware_enhancer
-
-    def __add_nlp_recognizer_from_engine(
-        self, registry: RecognizerRegistry
-    ) -> RecognizerRegistry:
-        """Add the NLP engine's recognizer a configuration left to the analyzer.
-
-        See RecognizerRegistry.nlp_recognizer_from_engine. The recognizers are
-        added to a copy of the registry, so a registry shared by several
-        analyzers, or one this analyzer then rejects, is not changed.
-        """
-        disabled_by_language = getattr(registry, "nlp_recognizer_from_engine", None)
-        if not disabled_by_language or isinstance(self.nlp_engine, NoOpNlpEngine):
-            return registry
-
-        nlp_recognizer_cls = RecognizerRegistry.get_nlp_recognizer(self.nlp_engine)
-        engine_languages = self.nlp_engine.get_supported_languages()
-        languages = [
-            language
-            for language, disabled_names in disabled_by_language.items()
-            if language in engine_languages
-            and nlp_recognizer_cls.__name__ not in disabled_names
-            and not any(
-                isinstance(recognizer, SpacyRecognizer)
-                and recognizer.supported_language == language
-                for recognizer in registry.recognizers
-            )
-        ]
-        if not languages:
-            return registry
-
-        logger.info(
-            "Adding %s from the NLP engine for languages %s to a copy of the "
-            "registry; add or remove recognizers through AnalyzerEngine.registry.",
-            nlp_recognizer_cls.__name__,
-            languages,
-        )
-        registry = copy.copy(registry)
-        registry.recognizers = list(registry.recognizers) + [
-            nlp_recognizer_cls(
-                supported_language=language,
-                supported_entities=self.nlp_engine.get_supported_entities(),
-            )
-            for language in languages
-        ]
-        registry.nlp_recognizer_from_engine = None
-        return registry
 
     @staticmethod
     def _find_token_based_enhancer(

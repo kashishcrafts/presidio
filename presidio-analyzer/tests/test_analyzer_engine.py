@@ -2,6 +2,7 @@
 
 import copy
 import re
+import warnings
 from abc import ABC
 from contextlib import nullcontext
 from typing import List, Optional
@@ -18,14 +19,10 @@ from presidio_analyzer import (
 )
 from presidio_analyzer.nlp_engine import (
     NlpArtifacts,
-    NlpEngineProvider,
     NoOpNlpEngine,
     SpacyNlpEngine,
 )
-from presidio_analyzer.predefined_recognizers import (
-    CreditCardRecognizer,
-    SpacyRecognizer,
-)
+from presidio_analyzer.predefined_recognizers import CreditCardRecognizer
 from presidio_analyzer.recognizer_registry import RecognizerRegistryProvider
 
 # noqa: F401
@@ -774,222 +771,109 @@ def no_op_nlp_engine():
     return NoOpNlpEngine(models=[{"lang_code": "en", "model_name": "no_op"}])
 
 
-EMPTY_LANGUAGES_CONFIGURATION = {
-    "supported_languages": [],
-    "recognizers": [{"name": "CreditCardRecognizer", "type": "predefined"}],
-}
-
-
-@pytest.mark.parametrize(
-    "registry_configuration, nlp_engine_fixture",
-    [
-        (EMPTY_LANGUAGES_CONFIGURATION, "no_op_nlp_engine"),
-        (EMPTY_LANGUAGES_CONFIGURATION, "spacy_nlp_engine"),
-        (
-            {
-                "global_regex_flags": 26,
-                "supported_countries": ["uk"],
-                "recognizers": [{"name": "UsSsnRecognizer", "type": "predefined"}],
-            },
-            "no_op_nlp_engine",
-        ),
-        (
-            {
-                "supported_languages": ["en"],
-                "recognizers": [{"name": "CreditCardRecognizer", "enabled": False}],
-            },
-            "no_op_nlp_engine",
-        ),
-    ],
-    ids=[
-        "empty_languages",
-        "empty_languages_with_spacy_engine",
-        "country_filter_without_languages",
-        "all_disabled",
-    ],
+EMPTY_REGISTRY_CONFIGURATIONS = [
+    {
+        "supported_languages": [],
+        "recognizers": [{"name": "CreditCardRecognizer", "type": "predefined"}],
+    },
+    {
+        "supported_languages": ["en"],
+        "recognizers": [
+            {"name": "CreditCardRecognizer", "type": "predefined", "enabled": False}
+        ],
+    },
+    {
+        "supported_languages": ["en"],
+        "supported_countries": ["uk"],
+        "recognizers": [{"name": "UsSsnRecognizer", "type": "predefined"}],
+    },
+]
+EMPTY_REGISTRY_IDS = ["empty_languages", "all_disabled", "country_filtered"]
+EMPTY_REGISTRY_WARNING = (
+    "The recognizer registry configuration loaded no recognizers, so the default "
+    "recognizers are loaded instead and the configuration's 'supported_languages', "
+    "'supported_countries' and 'enabled' settings don't apply. A future version "
+    "will raise an error instead."
 )
-def test_configured_registry_without_recognizers_raises_instead_of_loading_defaults(
-    request, registry_configuration, nlp_engine_fixture
-):
-    nlp_engine = request.getfixturevalue(nlp_engine_fixture)
-    registry = RecognizerRegistryProvider(
-        registry_configuration=registry_configuration, nlp_engine=nlp_engine
-    ).create_recognizer_registry()
 
-    with pytest.raises(ValueError) as exc_info:
-        AnalyzerEngine(registry=registry, nlp_engine=nlp_engine)
 
-    assert str(exc_info.value) == (
-        "The recognizer registry configuration loaded no recognizers. Check that "
-        "its 'supported_languages' lists the languages to analyze, that "
-        "'supported_countries', if set, includes the countries of the recognizers "
-        "you need, and that at least one recognizer is enabled."
+def _build_analyzer_recording_warnings(registry, nlp_engine):
+    """Build an analyzer; return it with the empty-registry warnings it raised."""
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        analyzer = AnalyzerEngine(registry=registry, nlp_engine=nlp_engine)
+    registry_warnings = [
+        str(warning.message)
+        for warning in caught
+        if issubclass(warning.category, DeprecationWarning)
+        and str(warning.message).startswith("The recognizer registry configuration")
+    ]
+    return analyzer, registry_warnings
+
+
+def _recognizer_names(analyzer):
+    return sorted(
+        type(recognizer).__name__ for recognizer in analyzer.registry.recognizers
     )
 
 
-@pytest.fixture(scope="module")
-def en_es_patient_name_spacy_engine():
-    return NlpEngineProvider(
-        nlp_configuration={
-            "nlp_engine_name": "spacy",
-            "models": [
-                {"lang_code": "en", "model_name": "en_core_web_sm"},
-                {"lang_code": "es", "model_name": "en_core_web_sm"},
-            ],
-            "ner_model_configuration": {
-                "model_to_presidio_entity_mapping": {
-                    "PERSON": "PATIENT_NAME",
-                    "GPE": "LOCATION",
-                }
-            },
-        }
-    ).create_engine()
+@pytest.mark.parametrize(
+    "registry_configuration", EMPTY_REGISTRY_CONFIGURATIONS, ids=EMPTY_REGISTRY_IDS
+)
+def test_configured_registry_with_an_nlp_engine_keeps_its_nlp_recognizer(
+    spacy_nlp_engine, registry_configuration
+):
+    """The provider adds the NLP engine's recognizer, so nothing falls back."""
+    registry = RecognizerRegistryProvider(
+        registry_configuration=registry_configuration, nlp_engine=spacy_nlp_engine
+    ).create_recognizer_registry()
 
+    analyzer, registry_warnings = _build_analyzer_recording_warnings(
+        registry, spacy_nlp_engine
+    )
 
-CREDIT_CARD_ENTRY = {"name": "CreditCardRecognizer", "type": "predefined"}
-ENGINE_ENTITIES = ["LOCATION", "PATIENT_NAME"]
+    assert registry_warnings == []
+    assert _recognizer_names(analyzer) == ["SpacyRecognizer"]
 
 
 @pytest.mark.parametrize(
-    "supported_languages, recognizers, nlp_engine_fixture, expected_recognizers",
-    [
-        (
-            ["en"],
-            ["SpacyRecognizer"],
-            "patient_name_spacy_engine",
-            [("SpacyRecognizer", "en", ENGINE_ENTITIES)],
-        ),
-        (
-            ["en"],
-            ["SpacyRecognizer", CREDIT_CARD_ENTRY],
-            "no_op_nlp_engine",
-            [("CreditCardRecognizer", "en", ["CREDIT_CARD"])],
-        ),
-        (
-            ["en", "es"],
-            [
-                "SpacyRecognizer",
-                {
-                    "name": "SpacyRecognizer",
-                    "type": "predefined",
-                    "supported_languages": ["en"],
-                },
-            ],
-            "en_es_patient_name_spacy_engine",
-            [
-                ("SpacyRecognizer", "en", sorted(SpacyRecognizer().supported_entities)),
-                ("SpacyRecognizer", "es", ENGINE_ENTITIES),
-            ],
-        ),
-        (
-            ["en"],
-            [
-                "SpacyRecognizer",
-                {"name": "StanzaRecognizer", "type": "predefined", "enabled": False},
-            ],
-            "patient_name_spacy_engine",
-            [("SpacyRecognizer", "en", ENGINE_ENTITIES)],
-        ),
-        (
-            ["en"],
-            [
-                "SpacyRecognizer",
-                {"name": "SpacyRecognizer", "type": "predefined", "enabled": False},
-                CREDIT_CARD_ENTRY,
-            ],
-            "patient_name_spacy_engine",
-            [("CreditCardRecognizer", "en", ["CREDIT_CARD"])],
-        ),
-    ],
-    ids=[
-        "bare_name_only",
-        "no_op_engine",
-        "mapping_entry_for_one_language",
-        "other_nlp_class_disabled",
-        "engine_nlp_class_disabled",
-    ],
+    "registry_configuration", EMPTY_REGISTRY_CONFIGURATIONS, ids=EMPTY_REGISTRY_IDS
 )
-def test_bare_nlp_recognizer_name_gets_the_nlp_engine_recognizer_of_the_analyzer(
-    request, supported_languages, recognizers, nlp_engine_fixture, expected_recognizers
+def test_configured_registry_without_recognizers_warns_and_loads_the_defaults(
+    no_op_nlp_engine, registry_configuration
 ):
-    """A registry configured without an NLP engine gets the analyzer's one.
-
-    A bare NLP recognizer name stands for the NLP engine's own recognizer, with
-    the entities the engine maps (PERSON -> PATIENT_NAME), or none for the no-op
-    engine. It is added for each language without an NLP recognizer, unless the
-    configuration disables the engine's recognizer class, as when the NLP engine
-    is given to RecognizerRegistryProvider.
+    """Without an NLP recognizer the registry is empty: the analyzer loads its
+    default recognizers, as before, and warns that the configuration doesn't apply.
     """
-    nlp_engine = request.getfixturevalue(nlp_engine_fixture)
     registry = RecognizerRegistryProvider(
-        registry_configuration={
-            "supported_languages": supported_languages,
-            "global_regex_flags": 26,
-            "recognizers": recognizers,
-        }
+        registry_configuration=registry_configuration, nlp_engine=no_op_nlp_engine
     ).create_recognizer_registry()
-
-    analyzer = AnalyzerEngine(
-        registry=registry,
-        nlp_engine=nlp_engine,
-        supported_languages=supported_languages,
+    defaults = AnalyzerEngine(
+        registry=RecognizerRegistry(), nlp_engine=no_op_nlp_engine
     )
 
-    assert (
-        sorted(
-            (
-                type(recognizer).__name__,
-                recognizer.supported_language,
-                sorted(recognizer.supported_entities),
-            )
-            for recognizer in analyzer.registry.recognizers
-        )
-        == expected_recognizers
+    analyzer, registry_warnings = _build_analyzer_recording_warnings(
+        registry, no_op_nlp_engine
     )
 
+    assert registry_warnings == [EMPTY_REGISTRY_WARNING]
+    assert _recognizer_names(analyzer) == _recognizer_names(defaults)
 
-def test_registry_with_a_bare_nlp_recognizer_name_is_not_changed_by_analyzers(
-    patient_name_spacy_engine, spacy_nlp_engine, no_op_nlp_engine
+
+@pytest.mark.parametrize(
+    "make_registry", [lambda: None, RecognizerRegistry], ids=["none", "empty"]
+)
+def test_default_registry_loads_the_defaults_without_warning(
+    no_op_nlp_engine, make_registry
 ):
-    """Each analyzer adds its own NLP engine's recognizer to its own copy."""
-    registry = RecognizerRegistryProvider(
-        registry_configuration={
-            "supported_languages": ["en"],
-            "global_regex_flags": 26,
-            "recognizers": ["SpacyRecognizer", CREDIT_CARD_ENTRY],
-        }
-    ).create_recognizer_registry()
-    text = "My name is David and my card is 4012888888881881."
+    analyzer, registry_warnings = _build_analyzer_recording_warnings(
+        make_registry(), no_op_nlp_engine
+    )
 
-    analyzers = [
-        AnalyzerEngine(registry=registry, nlp_engine=nlp_engine)
-        for nlp_engine in (
-            patient_name_spacy_engine,
-            spacy_nlp_engine,
-            no_op_nlp_engine,
-        )
-    ]
-    with pytest.raises(ValueError, match="Misconfigured engine"):
-        AnalyzerEngine(
-            registry=registry,
-            nlp_engine=spacy_nlp_engine,
-            supported_languages=["es"],
-        )
-
-    assert [
-        sorted(
-            (result.entity_type, result.start, result.end)
-            for result in analyzer.analyze(text, language="en")
-        )
-        for analyzer in analyzers
-    ] == [
-        [("CREDIT_CARD", 32, 48), ("PATIENT_NAME", 11, 16)],
-        [("CREDIT_CARD", 32, 48), ("PERSON", 11, 16)],
-        [("CREDIT_CARD", 32, 48)],
-    ]
-    assert [type(recognizer).__name__ for recognizer in registry.recognizers] == [
-        "CreditCardRecognizer"
-    ]
+    assert registry_warnings == []
+    assert _recognizer_names(analyzer) == _recognizer_names(
+        AnalyzerEngine(nlp_engine=no_op_nlp_engine)
+    )
 
 
 def test_duplicate_results_keep_recognizers_that_meet_their_thresholds():

@@ -99,14 +99,6 @@ The recognizer list comprises of both the predefined and custom recognizers, for
     device: "cpu"
 ```
 
-A predefined recognizer can also be listed by its class name alone, for example
-`- CreditCardRecognizer`, to use its default settings. An NLP recognizer listed
-this way, such as `- SpacyRecognizer`, stands for the NLP engine's own
-recognizer, which detects the entities that the NLP engine configuration maps.
-If the registry is created without an NLP engine, `AnalyzerEngine` adds that
-recognizer to its own copy of the registry. To add or remove recognizers after
-creating the analyzer, change `analyzer.registry`.
-
 ### The recognizer parameters
 
   - `supported_languages`: A list of supported languages that the analyzer will support. In case this field is missing, a recognizer will be created for each supported language provided to the `AnalyzerEngine`. 
@@ -211,7 +203,7 @@ options continue to use their existing default behavior.
 
 ## A configuration that loads no recognizers
 
-If the configuration leaves the registry empty, `AnalyzerEngine` raises an
-error instead of loading its default recognizers. This happens, for example,
-with `supported_languages: []`, or with a `supported_countries` filter that
-removes every listed recognizer.
+If the configuration leaves the registry empty, `AnalyzerEngine` loads its
+default recognizers, so the configuration's `supported_languages`,
+`supported_countries` and `enabled` settings don't apply. It warns when this
+happens. A future version will raise an error instead.
