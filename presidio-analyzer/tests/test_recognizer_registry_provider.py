@@ -920,3 +920,29 @@ def test_registry_validation_error_does_not_repeat_configured_values():
         RecognizerRegistryProvider(registry_configuration=configuration)
 
     assert "hf_secret_value" not in f"{error.value} {error.value.__cause__}"
+
+
+
+def test_nlp_recognizer_the_provider_adds_is_checked_with_the_others(
+    spacy_nlp_engine,
+):
+    provider = RecognizerRegistryProvider(
+        registry_configuration={
+            "supported_languages": ["en"],
+            "global_regex_flags": 26,
+            "strict": True,
+            "recognizers": [
+                {"name": "SpacyRecognizer", "class_name": "CreditCardRecognizer"}
+            ],
+        },
+        nlp_engine=spacy_nlp_engine,
+    )
+
+    with pytest.raises(ValueError) as error:
+        provider.create_recognizer_registry()
+
+    assert str(error.value) == (
+        "Recognizers are identified by their name and language: 2 recognizers are "
+        "named 'SpacyRecognizer' in one language. Give each recognizer its own "
+        "name, and list each language once."
+    )

@@ -87,6 +87,24 @@ constructor. When reviewing:
   YAML flow-mapping typo (`{key:value}`) joins the value to the key. Keep
   `hide_input_in_errors` on every model.
 
+## Recognizer names
+
+- A predefined entry with `class_name` and no `name` gets a name derived from
+  the class and its `model_name` (`recognizer_identity.derived_name`); an
+  explicit `null` name stays an error. Keep the derived name out of dumps of
+  the entry (they leave `name` out), so validating a dump derives it again
+  instead of reading it as a name the user chose.
+- Two recognizers that a configuration loads and that share a name in one
+  language, or that run the same model in one language without a name of
+  their own each, warn by default and fail with `strict: true`, through
+  `report_identity_problems` only. `RecognizerRegistryProvider` checks the
+  registry it ends up with, after `enabled`, languages, countries and the NLP
+  engine's recognizer apply; recognizers added later in Python aren't
+  checked. A name of its own is one set with `class_name`: an entry without
+  it has its class's name.
+- A recognizer's identity warnings and errors name it only by a name the user
+  chose, never by a derived one: a derived name holds the model.
+
 ## `extra` must be a deliberate choice
 
 - `extra="forbid"` for closed configs (`TextChunkerConfig`,

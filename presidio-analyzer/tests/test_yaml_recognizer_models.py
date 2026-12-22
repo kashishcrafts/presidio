@@ -3,7 +3,10 @@
 
 import pytest
 from presidio_analyzer.input_validation import derive_config_model
-from presidio_analyzer.predefined_recognizers import HuggingFaceNerRecognizer
+from presidio_analyzer.predefined_recognizers import (
+    EmailRecognizer,
+    HuggingFaceNerRecognizer,
+)
 from presidio_analyzer.input_validation.yaml_recognizer_models import (
     BaseRecognizerConfig,
     CustomRecognizerConfig,
@@ -1169,7 +1172,11 @@ def test_config_model_map_is_deprecated():
         ),
         (
             {"type": "predefined", "supported_language": "en"},
-            (("recognizers", "name"), "Field required"),
+            (
+                ("recognizers",),
+                "Value error, A predefined recognizer entry needs a 'name', or a "
+                "'class_name' to derive its name from.",
+            ),
         ),
     ],
     ids=["unknown-class", "no-name"],
@@ -1191,4 +1198,26 @@ def test_registry_entry_built_in_python_has_to_be_predefined_or_custom():
         "Input should be a valid dictionary or instance of PredefinedRecognizerConfig",
         "Input should be a valid dictionary or instance of CustomRecognizerConfig",
         "Input should be a valid string",
+    ]
+
+
+def test_entry_name_set_to_null_is_still_rejected():
+    """Only an entry that leaves its name out gets a derived one."""
+    with pytest.raises(ValidationError) as error:
+        RecognizerRegistryConfig(
+            recognizers=[{"class_name": "EmailRecognizer", "name": None}]
+        )
+
+    assert [(e["loc"], e["msg"]) for e in error.value.errors()] == [
+        (("recognizers", "name"), "Input should be a valid string")
+    ]
+
+
+def test_entry_built_from_a_recognizer_model_needs_a_name_or_a_class_name():
+    with pytest.raises(ValidationError) as error:
+        derive_config_model(EmailRecognizer)()
+
+    assert [e["msg"] for e in error.value.errors()] == [
+        "Value error, A predefined recognizer entry needs a 'name', or a "
+        "'class_name' to derive its name from."
     ]

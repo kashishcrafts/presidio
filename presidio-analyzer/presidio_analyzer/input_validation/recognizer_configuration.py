@@ -402,10 +402,12 @@ def _serialize_set_settings(
     """Dump an entry, a method of its model, without the settings it doesn't set.
 
     So a dumped entry that is loaded again keeps the constructor defaults, and
-    the registry's regex flags, for the settings it left out.
+    the registry's regex flags, for the settings it left out, and a name it
+    left out is derived again.
     """
     dumped = handler(self)
-    for name in set(type(self).recognizer_parameters) - self.model_fields_set:
+    unset = (set(type(self).recognizer_parameters) | {"name"}) - self.model_fields_set
+    for name in unset:
         dumped.pop(name, None)
     return dumped
 
@@ -470,8 +472,8 @@ def _check_required_settings(entry: BaseRecognizerConfig) -> BaseRecognizerConfi
     if entry.enabled and missing:
         recognizer = model.recognizer_class.__name__
         raise ValueError(
-            f"{recognizer} entry '{entry.name}' doesn't set {missing}, which "
-            f"{recognizer} requires."
+            f"{_entry_subject(model, {'name': entry.name})} doesn't set {missing}, "
+            f"which {recognizer} requires."
         )
     return entry
 

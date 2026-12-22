@@ -74,6 +74,14 @@ class EntityRecognizer:
     #: for a setting that a subclass may not take uses ``check_fields=False``.
     CONFIG_MODEL: ClassVar[Optional[Type[BaseModel]]] = None
 
+    #: How a registry loaded from a configuration named the recognizer: "given"
+    #: when its entry set a name and a ``class_name``, "derived" when the entry
+    #: set only a ``class_name`` and the name was derived from the class and the
+    #: model, and "default" when the entry's name selects the class. None on a
+    #: recognizer that wasn't built from a predefined entry. The registry uses
+    #: it to tell apart recognizers that run the same model.
+    name_source: Optional[str] = None
+
     def __init__(
         self,
         supported_entities: List[str],

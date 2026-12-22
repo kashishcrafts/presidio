@@ -108,6 +108,9 @@ class BaseRecognizerConfig(BaseModel):
     """Base validation for all recognizer configuration types.
 
     :param name: Instance name used in analysis results. Defaults to class name.
+    An entry that selects its class with ``class_name`` may leave it out: the
+    registry derives it from the class and, for a class that takes
+    ``model_name``, the model.
     :param class_name: Python class name for lookup. If not provided, uses 'name'.
     :param enabled: Whether the recognizer is enabled
     :param type: Type of recognizer (predefined/custom)
@@ -207,8 +210,9 @@ class BaseRecognizerConfig(BaseModel):
         )
 
         if user_provided_both:
+            name = self.name if self.name is not None else self.class_name
             raise ValueError(
-                f"Recognizer {self.name} has both "
+                f"Recognizer {name} has both "
                 "'supported_entity' and 'supported_entities' specified."
             )
 
@@ -389,10 +393,29 @@ class PredefinedRecognizerConfig(BaseRecognizerConfig):
     """Configuration for predefined recognizers.
 
     A recognizer's entries are validated by its subclass of this model, which
-    ``derive_config_model`` builds from the recognizer's constructor.
+    ``derive_config_model`` builds from the recognizer's constructor. An entry
+    that selects its class with ``class_name`` may leave ``name`` out, and the
+    registry derives one (see ``recognizer_identity``).
     """
 
+    # A name that is set has to be text, as before: the None default only
+    # marks an entry without one, and isn't validated.
+    name: str = Field(
+        default=None,
+        validate_default=False,
+        description="Instance name for the recognizer",
+    )
     type: str = Field(default="predefined", description="Type of recognizer")
+
+    @model_validator(mode="after")
+    def validate_name_or_class_name(self):
+        """Require the class an entry without a name derives its name from."""
+        if self.name is None and not self.class_name:
+            raise ValueError(
+                "A predefined recognizer entry needs a 'name', or a 'class_name' "
+                "to derive its name from."
+            )
+        return self
 
     @model_validator(mode="after")
     def validate_predefined_recognizer_exists(self):
@@ -832,8 +855,10 @@ class CustomRecognizerConfig(BaseRecognizerConfig):
 class RecognizerRegistryConfig(BaseModel):
     """Complete validation for the recognizer registry.
 
-    :param strict: Reject a recognizer entry key that is neither a registry key
-        nor a setting of the recognizer, instead of ignoring it with a warning.
+    :param strict: Reject problems that otherwise load with a warning, such as
+        a recognizer entry key that is neither a registry key nor a setting of
+        the recognizer, or recognizers that can't be told apart by their name
+        and language.
     """
 
     supported_languages: Optional[List[str]] = Field(
@@ -851,7 +876,11 @@ class RecognizerRegistryConfig(BaseModel):
     global_regex_flags: int = Field(default=26, description="Global regex flags")
     # Declared before recognizers, which are validated with it.
     strict: bool = Field(
-        default=False, description="Reject unknown keys in recognizer entries"
+        default=False,
+        description=(
+            "Reject problems that otherwise load with a warning, such as unknown "
+            "keys in recognizer entries or recognizers that can't be told apart"
+        ),
     )
     # Each entry is an instance of its recognizer's derived model, so it's
     # serialized with that model's fields.

@@ -7,6 +7,9 @@ from typing import Any, Dict, List, Optional, Union
 
 from presidio_analyzer import EntityRecognizer
 from presidio_analyzer.input_validation import ConfigurationValidator
+from presidio_analyzer.input_validation.recognizer_identity import (
+    check_recognizer_identities,
+)
 from presidio_analyzer.nlp_engine import NlpEngine, NoOpNlpEngine
 from presidio_analyzer.predefined_recognizers import SpacyRecognizer
 from presidio_analyzer.recognizer_registry import RecognizerRegistry
@@ -118,6 +121,11 @@ class RecognizerRegistryProvider:
         registry.loaded_from_configuration = True
         registry.strict_configuration = self.configuration.get("strict", False)
         registry.validate_nlp_engine_compatibility(self.nlp_engine)
+        # Checked on what the registry ends up with, so a disabled entry, or a
+        # language or country the registry doesn't load, can't collide.
+        check_recognizer_identities(
+            registry.recognizers, strict=registry.strict_configuration
+        )
 
         return registry
 

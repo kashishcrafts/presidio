@@ -135,6 +135,8 @@ class ConfigurationValidator:
         as their former models did, and a text chunker's settings leave them out
         on every entry. An omitted score_thresholds keeps the recognizer's own
         thresholds, while an explicit value, including null, replaces them.
+        An entry without a name is dumped without one, so the registry derives
+        it again.
         """
         model = type(recognizer)
         exclude = set()
