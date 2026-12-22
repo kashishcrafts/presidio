@@ -10,6 +10,7 @@ from typing import Dict, List
 
 import presidio_analyzer.predefined_recognizers as predefined
 import pytest
+import regex
 import yaml
 from presidio_analyzer import EntityRecognizer, Pattern, PatternRecognizer
 from presidio_analyzer import LocalRecognizer, RecognizerResult
@@ -1506,6 +1507,51 @@ def test_loader_passes_a_null_only_to_a_parameter_that_accepts_none():
 
     assert phone.supported_regions == PhoneRecognizer.DEFAULT_SUPPORTED_REGIONS
     assert spacy.date_time_digit_length_limit is None
+
+
+# Flags of the regex module, which pattern recognizers compile with.
+INCOMPATIBLE_FLAGS = regex.ASCII | regex.UNICODE
+
+
+@pytest.mark.parametrize(
+    "entry, setting",
+    [
+        ({"name": "IbanRecognizer", "regex_flags": INCOMPATIBLE_FLAGS}, "regex_flags"),
+        (
+            {
+                "name": "zip",
+                "supported_entity": "ZIP",
+                "deny_list": ["12345"],
+                "global_regex_flags": INCOMPATIBLE_FLAGS,
+            },
+            "global_regex_flags",
+        ),
+    ],
+    ids=["predefined", "custom"],
+)
+def test_entry_regex_flags_that_cannot_be_combined_are_ignored_unless_strict(
+    entry, setting
+):
+    def registry(strict=False):
+        return RecognizerRegistryProvider(
+            registry_configuration={
+                "supported_languages": ["en"],
+                "global_regex_flags": GLOBAL_REGEX_FLAGS,
+                "strict": strict,
+                "recognizers": [entry],
+            }
+        )
+
+    with pytest.warns(DeprecationWarning):
+        (recognizer,) = registry().create_recognizer_registry().recognizers
+    with pytest.raises(ValueError) as error:
+        registry(strict=True)
+
+    assert recognizer.global_regex_flags == GLOBAL_REGEX_FLAGS
+    assert error.value.__cause__.errors()[0]["msg"] == (
+        f"Value error, '{setting}' combines regex flags that can't be used "
+        "together, such as ASCII and UNICODE."
+    )
 
 
 @pytest.mark.parametrize(

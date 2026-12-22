@@ -13,6 +13,7 @@ from presidio_analyzer import (
     RecognizerResult,
 )
 from presidio_analyzer.nlp_engine import NlpArtifacts
+from presidio_analyzer.pattern_recognizer import check_regex_flags
 from presidio_analyzer.predefined_recognizers.generic.iban_patterns import (
     BOS,
     EOS,
@@ -41,6 +42,12 @@ class IbanRecognizerConfigRules(BaseModel):
                 "IBAN, and '$', '\\Z' or '' after it."
             )
         return bos_eos
+
+    @field_validator("regex_flags", check_fields=False)
+    @classmethod
+    def validate_regex_flags(cls, flags: int) -> int:
+        """Reject flags that patterns can't be compiled with."""
+        return check_regex_flags(flags, "regex_flags")
 
 
 class IbanRecognizer(PatternRecognizer):

@@ -4,6 +4,7 @@ import os
 from typing import TYPE_CHECKING, ClassVar, Dict, List, Optional
 
 import regex as re
+from pydantic import BaseModel, field_validator
 
 from presidio_analyzer import (
     AnalysisExplanation,
@@ -19,6 +20,35 @@ if TYPE_CHECKING:
 logger = logging.getLogger("presidio-analyzer")
 
 REGEX_TIMEOUT_SECONDS = int(os.environ.get("REGEX_TIMEOUT_SECONDS", 60))
+
+
+def check_regex_flags(flags: int, setting: str) -> int:
+    """Return regex flags that patterns can be compiled with.
+
+    :param flags: The regex flags.
+    :param setting: The setting that holds them, named in the error.
+    :return: The flags.
+    :raises ValueError: If the flags can't be used together, such as ASCII and
+        UNICODE.
+    """
+    try:
+        re.compile("", flags)
+    except (KeyError, OverflowError, ValueError):
+        raise ValueError(
+            f"'{setting}' combines regex flags that can't be used together, such "
+            "as ASCII and UNICODE."
+        ) from None
+    return flags
+
+
+class PatternRecognizerConfigRules(BaseModel):
+    """Rules for pattern recognizer registry entries that types can't express."""
+
+    @field_validator("global_regex_flags", check_fields=False)
+    @classmethod
+    def validate_global_regex_flags(cls, flags: int) -> int:
+        """Reject flags that patterns can't be compiled with."""
+        return check_regex_flags(flags, "global_regex_flags")
 
 
 class PatternRecognizer(LocalRecognizer):
@@ -51,6 +81,7 @@ class PatternRecognizer(LocalRecognizer):
     #: entry that sets it keeps its flags; other pattern recognizers get the
     #: registry's ``global_regex_flags``.
     REGEX_FLAGS_PARAMETER: ClassVar[str] = "global_regex_flags"
+    CONFIG_MODEL = PatternRecognizerConfigRules
 
     def __init__(
         self,
