@@ -179,11 +179,10 @@ class HuggingFaceNerRecognizer(LocalRecognizer):
         :param label_prefixes: List of label prefixes to strip (e.g., B-, I-).
         :param model_kwargs: Options passed to ``transformers.pipeline()`` when
             the model loads, such as ``revision`` or ``token``. Hub options like
-            these go at this level. transformers passes the block's own
-            ``model_kwargs`` key to the model's configuration, tokenizer and
-            model as they load, for options such as ``cache_dir``. To load
-            offline, set ``HF_HUB_OFFLINE=1`` or use a local model directory
-            as ``model_name``.
+            these go at this level. The block's own ``model_kwargs`` key holds
+            options for loading the model, such as ``cache_dir``. To load
+            offline, set ``HF_HUB_OFFLINE=1``; for a local model, also set
+            ``model_name`` to the absolute path of its directory.
         :param predict_kwargs: Options passed to the pipeline call for each text
             chunk, for example ``ignore_labels``. When set, a TypeError from the
             pipeline call is raised instead of skipping the chunk.

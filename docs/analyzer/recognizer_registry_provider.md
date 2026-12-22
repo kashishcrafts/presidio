@@ -161,14 +161,16 @@ options to the library they wrap:
 
 For `HuggingFaceNerRecognizer`, hub options such as `revision` and `token` go at
 the top level of `model_kwargs`, as in the example above. A `model_kwargs` key
-inside the block is passed by transformers to the model's configuration,
-tokenizer and model as they load, for options such as `cache_dir`, `dtype` or
-`subfolder`. With transformers 5, `revision`, `token` or `local_files_only`
-inside that inner block makes loading fail with a `TypeError`, because
-transformers passes its own values for them to the same calls, and
-`local_files_only` isn't accepted at the top level either. To load a model
-offline, set the `HF_HUB_OFFLINE=1` environment variable, or set `model_name` to
-a local model directory.
+inside the block holds options for loading the model, such as `cache_dir`,
+`dtype` or `subfolder`; transformers passes them when it loads the model, and
+most of them when it loads the model's configuration and tokenizer. With
+transformers 5, `revision`, `token` or `local_files_only` inside that inner block
+makes loading fail with a `TypeError`, because transformers passes its own values
+for them to the same loaders, and `local_files_only` isn't accepted at the top
+level either. To load a model offline, set the `HF_HUB_OFFLINE=1` environment
+variable. To use a local model, set `model_name` to the absolute path of its
+directory and keep `HF_HUB_OFFLINE=1` set: a relative path that isn't found is
+looked up on the Hugging Face Hub as a model name.
 
 Presidio passes the options on as they are, and the library checks them. A
 block can't set something the recognizer already sets, such as `threshold`,
